@@ -6,29 +6,34 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
-## [1.1.0] - 2026-12-15
+## [1.2.0] - 2026-12-15
 
 ### Ditambahkan
-- **Registri Kontrol Resmi (`standards/owasp-wstg-v42.json`)**: Katalog terverifikasi seluruh ID uji **OWASP WSTG v4.2** (`WSTG-INFO`, `CONF`, `IDNT`, `ATHN`, `ATHZ`, `SESS`, `INPV`, `ERRH`, `CRYP`, `BUSL`, `CLNT`, `APIT`) beserta kontrol ekstensi non-WSTG yang jujur (`RIKKA-IDN-01`, `RIKKA-DNS-01`, `RIKKA-NET-01`, `RIKKA-CLNT-01`, `RIKKA-CRYP-01`), divalidasi otomatis oleh CI.
-- **Kontrak JSON Schema Formal (`schemas/*.schema.json`)**: Skema JSON Draft 2020-12 untuk `assess.schema.json`, `challenge.schema.json`, `finding.schema.json`, `stress-report.schema.json`, dan `analyst-report.schema.json` dengan status bukti eksplisit (`verified`, `potential`, `observed`, `not_affected`, `inconclusive`).
-- **Implementasi Referensi *Deterministic Host Guard* (`examples/RikkaGuard.php` & `examples/rikka_guard.py`)**: Loader otak 6 lapis *fail-closed* dengan *allowlist* agen, validator jalur baca-saja `sanitizeReadOnlyPath()` berbasis multi-dekode URL, penyamaran kredensial deterministik `redactSecrets()`, serta pembungkus `<untrusted_target_telemetry>` yang menetralkan penutup tag dan *beacon* gambar Markdown eksternal.
-- **Rangkaian Pengujian Otomatis (`tests/run-tests.py`)**: Uji regresi untuk struktur *frontmatter* 26 dokumen kognitif, kecocokan ID WSTG v4.2, validasi JSON Schema, >20 kasus uji *path traversal*/kata kunci mutasi (`%2e%2e`, *double-encoding*, `//`, segmen destruktif), *fixture* penyamaran rahasia, dan ketahanan *indirect prompt injection* (`MITRE ATLAS AML.T0051`).
+- **Sumber Tunggal Token Mutatif (`standards/mutating-tokens.json`)**: Daftar terpusat 35 token aksi destruktif/administratif dan 14 *substring* tergabung yang dibaca secara identik oleh guard PHP, Python, dan TypeScript dengan uji paritas otomatis.
+- **Spesifikasi & Skema Skor Postur 6 Domain (`standards/posture-scoring.json` & `schemas/posture.schema.json`)**: Dokumentasi transparan bobot 6 domain (`0–100`, Grade `A+` s.d. `F`) beserta 3 aturan *Hard-Cap* (`HC-KEV-OR-CRITICAL`, `HC-OOB-MGMT-OR-HIGH`, `HC-VENDOR-NEGLIGENCE`).
+- **Adaptor TypeScript Penuh (`examples/rikkaGuard.ts`) & *Request Policy Guard* (`validateReadOnlyRequest`)**: Implementasi referensi setara di PHP, Python, dan TypeScript yang mengikat metode HTTP (`GET`/`HEAD`/`OPTIONS`), skema (`http`/`https`), *host allowlist*, blokir IP privat/loopback/cloud metadata (`169.254.169.254`), dan sanitasi jalur baca-saja.
+- **Studi Kasus *End-to-End* Teranonimisasi (`examples/case-study-walkthrough.md`)**: Contoh lengkap alur penilaian dari telemetri tersanitasi → `assess` → `challenge` → `finding` → `posture` → `analyst` yang divalidasi langsung terhadap Draft 2020-12 JSON Schema di CI.
+- **Tata Kelola Repositori & *Threat Model***: Penambahan `.github/CODEOWNERS` dan perluasan model ancaman operasional, aturan minimalisasi data `/.env`, panduan CSP sisi *render*, serta batasan yang diketahui pada `SECURITY.md`.
 
 ### Diperbaiki & Diperkeras
-- **Presisi Pemetaan OWASP WSTG v4.2 & Standar Kriptografi**:
-  - *Host Header / `X-Forwarded-Host` Injection* dipetakan secara akurat ke **`WSTG-INPV-17`** (*Testing for Host Header Injection*).
-  - Eksposur antarmuka admin, BMC/Redfish/iDRAC, dan hipervisor dipetakan ke **`WSTG-CONF-05`** (*Enumerate Infrastructure and Application Admin Interfaces*).
-  - Pemeriksaan metode tulis direktori unggah & batas eksekusi FastCGI dipetakan ke **`WSTG-CONF-06`** & **`WSTG-CONF-09`**.
-  - Domain modern di luar katalog WSTG v4.2 memakai ID ekstensi eksplisit (`RIKKA-IDN-01`, `RIKKA-DNS-01`, `RIKKA-NET-01`, `RIKKA-CLNT-01`, `RIKKA-CRYP-01`) dan pertukaran kunci pasca-kuantum hibrida `X25519MLKEM768` mengacu pada **NIST FIPS 203 (ML-KEM) + IETF RFC 10024**.
-- **Pemisahan Ambang CVE PHP & Aturan Umpan Primer Langsung**: Memisahkan ambang `CVE-2026-109618`/`109619` (`< 8.2.35 / 8.3.36 / 8.4.27 / 8.5.12`) dari `CVE-2026-129289` (`< 8.2.36 / 8.3.37 / 8.4.28 / 8.5.13`), menandainya sebagai contoh referensi bertanggal, dan mewajibkan kueri ke sumber primer langsung (`CISA KEV`, `NIST NVD v2.0`, `OSV.dev`).
-- **Penyeragaman YAML *Frontmatter* & Netralitas Platform**: Menyeragamkan atribut `layer` dan `agent` di seluruh 26 berkas kognitif Markdown, menambahkan petunjuk perakitan 6 lapis di setiap `skills/{agent}/SKILL.md`, serta membersihkan istilah spesifik platform/yurisdiksi agar 100% netral vendor dan negara.
-- **Pengerasan `scripts/validate.sh` & `scripts/sync-to-project.sh`**: Menghapus pola *hardcoded* sensitif dari skrip validator (digantikan pemindai rahasia generik + opsi berkas lokal `.rikka-leak-patterns` yang diabaikan Git), menambahkan validasi `NAMESPACE`, penolakan *symlink*, mode `--dry-run`, dan pembersihan berkas usang berbasis `.rikka-manifest`.
+- **Redaksi Kredensial Struktural Pra-JSON (`sanitizeStructure`)**: Memperbaiki celah redaksi pada objek/array JSON (`{"password": "..."}`, `{"api_key": "..."}`, `Cookie`/`Set-Cookie`) dengan meredaksi struktur rekursif berdasarkan nama *key* **sebelum** serialisasi JSON, disertai penambahan pola Stripe (`sk_live_*`/`rk_live_*`), Google (`AIza*`), dan kredensial URL/DSN (`postgres://user:pass@host`), `JSON_THROW_ON_ERROR`, serta batas ukuran *field*/telemetri (`maxFieldLength`, `maxPayloadBytes`).
+- **Penutupan Celah Traversal `.rikka-manifest` & *Symlink Containment***: `scripts/sync-to-project.sh` kini memvalidasi setiap baris `.rikka-manifest` terhadap pola ketat `^(souls|rules|skills|styles|workflows|memorys)/<namespace>/[A-Za-z0-9._/-]+\.md$` dan memeriksa *canonical parent path* sebelum menghapus berkas usang; `assembleSystemPrompt()` di ketiga bahasa menolak *symlink* dan memeriksa *canonical containment* di bawah `projectRoot`.
+- **Deteksi *camelCase* & Kata Gabungan pada `sanitizeReadOnlyPath()`**: Menutup celah `/deleteUser`, `/api/userdelete`, `/logoff`, `/cache/clear`, `/system/restart`, `/app/shutdown`, `/admin/disable`, dan `/account/deactivate`, serta mendukung parameter *prefix allowlist* opsional.
+- **Netralisasi *Beacon* Eksfiltrasi Diperluas**: Menutup `<img ...>`, `![x](<https://...>)`, gambar referensi `![x][1]`, dan definisi tautan referensi di samping kontrol `CSP img-src 'self'` pada sisi penampil laporan.
+- **Bukti Kondisional Wajib & Validasi Instans Draft 2020-12 (`schemas/`)**: `challenge.schema.json` kini mewajibkan `evidence_state: "verified"`, `confidence`, dan `evidence_refs` (`minItems: 1`) saat `verdict == "confirmed"`; `finding.schema.json` mendukung objek *evidence provenance* (`sha256`, `tool`, `collected_at`, `redacted`); `analyst-report.schema.json` memperketat tipe properti; `assess.schema.json` memakai *negative lookahead* terhadap `..`, `//`, dan token mutatif.
+- **Ketepatan Semantik WSTG, Pengerasan CI & Pemindai *Prompt-Injection* Markdown**: Menghapus pencantuman `WSTG-ATHN-01` dari topik OIDC/Passkey (`RIKKA-IDN-01`), menge-pin SHA commit seluruh GitHub Actions dengan `permissions: contents: read` + `jsonschema==4.23.0` + Node 22 + PHP 8.4 + dukungan `secrets.RIKKA_CUSTOM_LEAK_REGEX`, memperjelas disklaimer sertifikasi persona AI di `SOUL.md`/`README.md`, serta menambahkan pemindaian otomatis seluruh berkas Markdown terhadap sisipan *prompt injection* tersembunyi.
 
 ---
 
-## [1.0.0] - 2026-12-14
+## [1.1.0] - 2026-12-15
 
 ### Ditambahkan
-- **Arsitektur Otak Kognitif 6 Lapis (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`)** untuk 4 agen spesialis pengujian keamanan dan ketahanan sistem (`stress`, `va`, `pentest`, `analyst`).
-- **Gerbang Verifikasi Dua Tahap (*Reviewer → Challenger*)**, **Taksonomi 32 Kelas Serangan Siber (`memorys/attack-taxonomy/MEMORY.md`)**, dan isolasi telemetri **`MITRE ATLAS AML.T0051`** (`<untrusted_target_telemetry>`).
-- **Perkakas Instalasi & Validasi CI**: Orkestrator `SKILL.md`, `.claude-plugin/plugin.json`, `scripts/sync-to-project.sh`, `scripts/validate.sh`, dan GitHub Actions `.github/workflows/validate.yml`.
+- **Registri Kontrol Resmi (`standards/owasp-wstg-v42.json`)**, **5 JSON Schema Draft 2020-12 awal (`schemas/`)**, **implementasi awal `RikkaGuard` (PHP & Python)**, serta **rangkaian pengujian unit (`tests/run-tests.py`)**.
+- Koreksi ID OWASP WSTG v4.2 (`WSTG-INPV-17`, `WSTG-CONF-05`, `WSTG-CONF-06`/`09`, `RIKKA-*`), rujukan ganda **NIST FIPS 203 + IETF RFC 10024**, pemisahan ambang `CVE-2026-129289`, dan penyeragaman YAML *frontmatter* 26 berkas kognitif.
+
+---
+
+## [1.0.0] - 2026-12-14 *(Digantikan oleh Baseline Bersih v1.1.0+)*
+
+### Catatan Riwayat
+- Prototipe perdana arsitektur kognitif 6 lapis (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`) dan taksonomi 32 kelas serangan siber. Riwayat Git prototipe `v1.0.0` telah digantikan oleh repositori *clean baseline* sejak `v1.1.0`.

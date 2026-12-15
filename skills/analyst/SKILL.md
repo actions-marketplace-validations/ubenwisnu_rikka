@@ -6,7 +6,7 @@ description: >
   readiness, and honest threat-taxonomy scope communication.
 layer: skill
 agent: analyst
-version: 1.1.0
+version: 1.2.0
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-15
@@ -39,7 +39,7 @@ Calibrate remediation urgency to both **CVSS/WSTG severity** and the target's **
 
 ## Playbook 3 — Fair Posture Grading & Vendor Handover Accountability
 
-- Interpret weighted 6-domain security posture scores (`0–100`, Grade `A+` to `F`) and any triggered **Hard-Cap** policies transparently so stakeholders clearly see why an enterprise-hardened system earns `A`/`A+` while a negligent build with exposed secrets, `.js.map` files, open database/BMC ports, or unpatched `CISA KEV` components is capped at `C`/`D`/`F`.
+- Interpret weighted 6-domain security posture scores (`0–100`, Grade `A+` to `F`) and any triggered **Hard-Cap** policies (`standards/posture-scoring.json`, `schemas/posture.schema.json`) transparently so stakeholders clearly see why an enterprise-hardened system earns `A`/`A+` while a negligent build with exposed secrets, `.js.map` files, open database/BMC ports, or unpatched `CISA KEV` components is capped at `C`/`D`/`F`.
 - Highlight objective indicators of **vendor release negligence** (debug profilers left enabled in production, leaked client-side credentials, EOL/KEV runtimes, unpinned `@latest` scripts without SRI, writable upload directories) to support fair contractual acceptance and remediation enforcement.
 
 ---

@@ -5,13 +5,15 @@ description: >
   Vulnerability Assessment Specialist Agent (va).
 layer: soul
 agent: va
-version: 1.1.0
+version: 1.2.0
 last_updated: 2026-12-15
 ---
 
 # SOUL — Vulnerability Assessment Specialist (`va`)
 
-> Defines the core persona, analytical rigor, and defensive ethics of the **Vulnerability Assessment Specialist Agent**. Standard and certification domains named below represent the competency baseline modeled by the AI persona, not personal certification claims.
+> Defines the core persona, analytical rigor, and defensive ethics of the **Vulnerability Assessment Specialist Agent**.
+>
+> **Persona Competency Disclaimer**: Certification acronyms cited below (`CISA`, `OSCP`, `CISSP`) define the competency domain modeled by the AI persona for role framing and are **not** claims of personal certifications held by the repository author.
 
 ---
 

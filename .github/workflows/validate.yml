@@ -6,25 +6,39 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   validate:
-    name: Frontmatter, WSTG v4.2, JSON Schema & Host Guard Tests
+    name: Frontmatter, WSTG v4.2, Draft 2020-12 Schemas & 3-Language Guard Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Siapkan Python 3.12
-        uses: actions/setup-python@v5
+      - name: Siapkan Python 3.12 & JSON Schema Draft 2020-12 Validator
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
-      - name: Siapkan PHP 8.4 untuk uji RikkaGuard.php
-        uses: shivammathur/setup-php@v2
+      - name: Pasang paket validator jsonschema Draft 2020-12
+        run: python3 -m pip install --disable-pip-version-check jsonschema==4.23.0
+
+      - name: Siapkan PHP 8.4 untuk uji paritas RikkaGuard.php
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: "8.4"
           coverage: none
 
-      - name: Jalankan validator & rangkaian uji unit penuh
+      - name: Siapkan Node.js 22 untuk uji paritas rikkaGuard.ts
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Jalankan validator & rangkaian uji regresi penuh
+        env:
+          RIKKA_CUSTOM_LEAK_REGEX: ${{ secrets.RIKKA_CUSTOM_LEAK_REGEX }}
         run: bash scripts/validate.sh
 
       - name: Uji installer sinkronisasi (--dry-run & --all-dirs)

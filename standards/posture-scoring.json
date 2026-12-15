@@ -1,0 +1,97 @@
+{
+  "standard": "Rikka Weighted 6-Domain Security Posture Scoring Specification",
+  "version": "1.2.0",
+  "scale": {
+    "min_score": 0,
+    "max_score": 100
+  },
+  "grades": [
+    { "grade": "A+", "min_score": 95, "max_score": 100, "meaning": "Hardened architecture; zero verified High/Critical findings, strong active controls, and clean supply-chain hygiene." },
+    { "grade": "A", "min_score": 88, "max_score": 94, "meaning": "Strong posture; minor low-risk hardening notes only." },
+    { "grade": "B", "min_score": 78, "max_score": 87, "meaning": "Acceptable baseline with moderate configuration or defense-in-depth gaps." },
+    { "grade": "C", "min_score": 65, "max_score": 77, "meaning": "Material security or resilience weaknesses requiring scheduled remediation." },
+    { "grade": "D", "min_score": 50, "max_score": 64, "meaning": "Elevated exposure; high-severity weaknesses or hard-cap condition triggered." },
+    { "grade": "F", "min_score": 0, "max_score": 49, "meaning": "Critical exposure; active CISA KEV vulnerability, exposed credentials/admin console, or severe systemic failure." }
+  ],
+  "domains": [
+    {
+      "domain_id": "transport_crypto",
+      "name": "Transport, TLS, DNS & Cryptographic Agility",
+      "max_points": 20,
+      "signals": [
+        "TLS 1.2/1.3 AEAD cipher enforcement & valid X.509 chain (WSTG-CRYP-01)",
+        "Strict-Transport-Security (HSTS) coverage (WSTG-CONF-07)",
+        "DNS SPF/DMARC/CAA, AXFR refusal (RIKKA-DNS-01), BGP RPKI ROA & TLS 1.3 ML-KEM readiness (RIKKA-CRYP-01)"
+      ]
+    },
+    {
+      "domain_id": "http_headers_cookies",
+      "name": "HTTP Security Headers, Session Cookies & CORS",
+      "max_points": 15,
+      "signals": [
+        "Verified root HTTP response reachability (0/15 when target connection/TLS handshake fails)",
+        "Content-Security-Policy (frame-ancestors parity with X-Frame-Options), X-Content-Type-Options, Referrer-Policy, Permissions-Policy",
+        "Session cookie HttpOnly/Secure/SameSite attributes, <=30-day TTL, and absence of raw serialized objects (WSTG-SESS-02, CWE-502)"
+      ]
+    },
+    {
+      "domain_id": "authentication_access",
+      "name": "Authentication, Session Integrity & Access Control",
+      "max_points": 20,
+      "signals": [
+        "Forced-browsing refusal on protected routes (WSTG-ATHZ-02; non-existent 404 routes scored N/A, never PASS)",
+        "Login endpoint throttling (WSTG-ATHN-03), anti-CSRF enforcement (WSTG-SESS-05), and open-redirect refusal (WSTG-CLNT-04)",
+        "OIDC PKCE S256 & phishing-resistant FIDO2/WebAuthn Passkey support (RIKKA-IDN-01)"
+      ]
+    },
+    {
+      "domain_id": "exposure_supply_chain",
+      "name": "Artifact Exposure, Supply-Chain & Patch Hygiene",
+      "max_points": 20,
+      "signals": [
+        "Non-exposure of .env, .git, backups, debug profilers, and directory listings (WSTG-CONF-04)",
+        "Absence of active CISA KEV, high-CVSS NVD/OSV advisories (calibrated for OS backport confidence), and EOL runtimes",
+        "Production source-map (.js.map) closure, zero client-bundle secrets, SRI on third-party scripts (RIKKA-CLNT-01), and upload/FastCGI execution boundaries (WSTG-CONF-06, WSTG-CONF-09)"
+      ]
+    },
+    {
+      "domain_id": "perimeter_waf_input",
+      "name": "Perimeter Isolation, Input Resilience & Active Defense",
+      "max_points": 15,
+      "signals": [
+        "Isolation of database, management, BMC/Redfish/iDRAC, and hypervisor interfaces (WSTG-CONF-05, RIKKA-NET-01)",
+        "Host/X-Forwarded-Host injection resistance (WSTG-INPV-17) and benign canary defense (WAF + origin)"
+      ]
+    },
+    {
+      "domain_id": "capacity_resilience",
+      "name": "Performance, Queueing & Load Resilience",
+      "max_points": 10,
+      "signals": [
+        "k6 tail-latency (p95/p99) within SLO thresholds and Little's Law queueing stability",
+        "Effective server failure rate (5xx & timeouts) separated from probe-scoped 429/401/403 active defense",
+        "Neutralized proportionally across the remaining 5 domains when Stress Testing is out of scope"
+      ]
+    }
+  ],
+  "hard_caps": [
+    {
+      "cap_id": "HC-KEV-OR-CRITICAL",
+      "max_score": 49,
+      "max_grade": "F",
+      "trigger": "Any verified Critical finding (CVSS >= 9.0) with Confidence: High, exposed .env/database dump/private key, raw cookie deserialization (CWE-502) with RCE gadget surface, or confirmed unpatched CISA KEV vulnerability (Confidence: High)."
+    },
+    {
+      "cap_id": "HC-OOB-MGMT-OR-HIGH",
+      "max_score": 64,
+      "max_grade": "D",
+      "trigger": "Public internet exposure of out-of-band BMC/Redfish/iDRAC/hypervisor management console (WSTG-CONF-05), open database port (RIKKA-NET-01), or >=1 verified High finding (Confidence: High)."
+    },
+    {
+      "cap_id": "HC-VENDOR-NEGLIGENCE",
+      "max_score": 77,
+      "max_grade": "C",
+      "trigger": "Verified production client-bundle secret leak (CWE-798), writable public upload directory (CWE-434), or >=2 verified Medium findings."
+    }
+  ]
+}

@@ -6,7 +6,7 @@ description: >
   controls, and strict Observable vs. Out-of-Band audit scope boundaries.
 layer: memory
 agent: all
-version: 1.1.0
+version: 1.2.0
 last_updated: 2026-12-15
 ---
 

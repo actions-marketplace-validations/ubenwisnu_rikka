@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ubenwisnu/rikka/schemas/analyst-report.schema.json",
   "title": "Rikka Executive Governance & Cross-Pillar Synthesis Output",
-  "description": "Structured 5-key JSON contract for the analyst specialist agent.",
+  "description": "Strict 5-key JSON contract for the analyst specialist agent with unambiguous property types.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -15,20 +15,48 @@
   "properties": {
     "executive_summary": {
       "type": "string",
-      "minLength": 10
+      "minLength": 20
     },
     "pillar_insights": {
-      "type": ["object", "string"]
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stress", "va", "pentest"],
+      "properties": {
+        "stress": { "type": ["string", "null"] },
+        "va": { "type": ["string", "null"] },
+        "pentest": { "type": ["string", "null"] }
+      }
     },
     "cross_pillar_correlation": {
       "type": "string",
       "minLength": 10
     },
     "remediation_priorities": {
-      "type": ["array", "string"]
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["priority", "title", "finding_ids", "action", "window"],
+        "properties": {
+          "priority": { "type": "string", "enum": ["P0", "P1", "P2"] },
+          "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+          "target_ids": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+          },
+          "finding_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+          },
+          "action": { "type": "string", "minLength": 5, "maxLength": 1000 },
+          "window": { "type": "string", "minLength": 2, "maxLength": 64 }
+        }
+      }
     },
     "compliance_readiness": {
-      "type": ["string", "object"]
+      "type": "string",
+      "minLength": 10
     }
   }
 }

@@ -1,13 +1,40 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ubenwisnu/rikka/schemas/challenge.schema.json",
-  "title": "Rikka Mode 2 Independent Challenger Decisions",
-  "description": "Structured output contract for Rikka Mode 2 (challenge) refutation and evidence-confidence grading.",
+  "title": "Rikka Mode 2 Challenger Decisions",
+  "description": "Structured output contract for Rikka Mode 2 (challenge) refutation and evidence-confidence grading. Enforces mandatory verified evidence references whenever verdict is 'confirmed'.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "decisions"
   ],
+  "$defs": {
+    "evidenceProvenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "source", "redacted"],
+      "properties": {
+        "evidence_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "source": {
+          "type": "string",
+          "enum": ["http_response", "tls_handshake", "dns_record", "port_probe", "k6_telemetry", "sbom_lockfile", "threat_intel_feed", "bundle_inspection"]
+        },
+        "collected_at": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "tool": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "tool_version": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "redacted": { "type": "boolean" },
+        "scope_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 300 }
+      }
+    },
+    "evidenceItem": {
+      "oneOf": [
+        { "type": "string", "minLength": 3, "maxLength": 300 },
+        { "$ref": "#/$defs/evidenceProvenance" }
+      ]
+    }
+  },
   "properties": {
     "assessment_id": {
       "type": "string",
@@ -64,10 +91,23 @@
           },
           "evidence_refs": {
             "type": "array",
-            "maxItems": 10,
-            "items": {
-              "type": "string",
-              "maxLength": 200
+            "maxItems": 20,
+            "items": { "$ref": "#/$defs/evidenceItem" }
+          }
+        },
+        "if": {
+          "properties": {
+            "verdict": { "const": "confirmed" }
+          },
+          "required": ["verdict"]
+        },
+        "then": {
+          "required": ["evidence_state", "confidence", "evidence_refs"],
+          "properties": {
+            "evidence_state": { "const": "verified" },
+            "evidence_refs": {
+              "type": "array",
+              "minItems": 1
             }
           }
         }

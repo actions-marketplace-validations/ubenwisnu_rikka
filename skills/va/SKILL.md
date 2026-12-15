@@ -6,7 +6,7 @@ description: >
   OS-distro backport confidence grading, client-side supply-chain hygiene, RPKI, and Post-Quantum TLS.
 layer: skill
 agent: va
-version: 1.1.0
+version: 1.2.0
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-15
@@ -22,7 +22,7 @@ last_updated: 2026-12-15
 
 ## Playbook 1 — Stack-Aware Progressive Disclosure (Apply Only What Matches the Target)
 
-- **Laravel / PHP Modern Frameworks**: Check read-only exposure of `/_ignition/health-check`, `/telescope`, `/horizon`, `/_debugbar/open`, `/log-viewer`, `/storage/logs/laravel.log`, `/.env`, `/composer.json`, `/composer.lock`, `APP_DEBUG` stack traces, session cookie flags (`HttpOnly`, `Secure`, `SameSite`), and `Content-Security-Policy` `frame-ancestors`/`base-uri`/`form-action`.
+- **Laravel / PHP Modern Frameworks**: Check read-only exposure of `/_ignition/health-check`, `/telescope`, `/horizon`, `/_debugbar/open`, `/log-viewer`, `/storage/logs/laravel.log`, `/.env`, `/composer.json`, `/composer.lock`, `APP_DEBUG` stack traces, session cookie flags (`HttpOnly`, `Secure`, `SameSite`), and `Content-Security-Policy` `frame-ancestors`/`base-uri`/`form-action`. **Collector Data-Minimization Rule**: When verifying sensitive files (`/.env`, backups, logs), cap collector reads (`<= 4 KiB`), redact structurally at collector ingress, and pass only HTTP status, SHA-256 hash, and boolean signature indicators—never forward raw secret file dumps to an LLM.
 - **Legacy PHP / CodeIgniter / WordPress**: Check `/.git/HEAD`, `/phpinfo.php`, `/info.php`, `/config.php.bak`, `/config.php~`, `/backup.sql`, `/error_log`, `/application/config/database.php`, `/wp-content/debug.log`, `/wp-json/wp/v2/users`, `/uploads/` directory listing (`WSTG-CONF-04`), and raw PHP/SQL error disclosure (`display_errors`, `WSTG-ERRH-01`/`WSTG-ERRH-02`).
 - **Nginx / Reverse Proxy / CDN Edge**: Audit header inheritance on static-asset `location` blocks (where `add_header Cache-Control` silently drops parent `X-Content-Type-Options: nosniff` and `Strict-Transport-Security`), `/nginx_status`, `/server-status`, pragmatic CSP tradeoffs (`'unsafe-inline'`/`'unsafe-eval'`/wildcards vs third-party compatibility), and apex-domain `DNS CAA`.
 - **REST / GraphQL / Mobile Backends**: Check `/openapi.json`, `/swagger.json`, `/v3/api-docs`, `/actuator/env`, `/metrics`, GraphQL introspection (`WSTG-APIT-01`), credentialed `CORS` origin reflection (`Access-Control-Allow-Credentials: true`, `WSTG-CLNT-07`), and verbose JSON exception traces.

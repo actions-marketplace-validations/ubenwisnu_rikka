@@ -8,16 +8,17 @@
 #
 # Security & Hygiene Features:
 #   - Strict namespace validation (`^[a-zA-Z0-9_-]+$`) against path traversal
-#   - Rejects symlinked target roots and destination directories
+#   - Rejects symlinked target roots, intermediate directories, and files
 #   - Supports `--dry-run` to preview changes without modifying disk
-#   - Tracks managed files in `.rikka-manifest` to clean up stale removed files
+#   - Validates `.rikka-manifest` entries strictly against namespace containment
+#     before removing stale files (prevents malicious manifest traversal)
 #
 # Usage:
 #   ./scripts/sync-to-project.sh /path/to/target-project [--all-dirs] [--namespace=rikka] [--dry-run]
 # ==============================================================================
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 TARGET_ROOT=""
 SYNC_ALL="false"
 DRY_RUN="false"
@@ -83,6 +84,7 @@ for candidate in ".claude" ".cursor" ".gemini"; do
 done
 
 LAYERS=("souls" "rules" "skills" "styles" "workflows" "memorys")
+MANIFEST_ENTRY_REGEX="^(souls|rules|skills|styles|workflows|memorys)/${NAMESPACE}/[A-Za-z0-9._/-]+\.md$"
 
 copy_regular_file() {
     local src="$1"
@@ -98,8 +100,29 @@ copy_regular_file() {
         return 0
     fi
 
-    mkdir -p "$(dirname "${dst}")"
-    cp "${src}" "${dst}"
+    local dst_dir
+    dst_dir="$(dirname "${dst}")"
+    mkdir -p "${dst_dir}"
+    if [[ -L "${dst_dir}" ]]; then
+        echo "Error: Destination directory is a symlink (${dst_dir}); aborting." >&2
+        exit 1
+    fi
+
+    local tmp_dst="${dst}.rikka-tmp.$$"
+    cp "${src}" "${tmp_dst}"
+    mv -f "${tmp_dst}" "${dst}"
+}
+
+is_safe_manifest_entry() {
+    local entry="$1"
+    # Reject empty, leading slash, dot-segments, double slashes, or backslashes
+    if [[ -z "${entry}" || "${entry}" == /* || "${entry}" == *..* || "${entry}" == *//* || "${entry}" == *\\* ]]; then
+        return 1
+    fi
+    if [[ ! "${entry}" =~ ${MANIFEST_ENTRY_REGEX} ]]; then
+        return 1
+    fi
+    return 0
 }
 
 for root_dir in "${AGENT_ROOTS[@]}"; do
@@ -131,10 +154,22 @@ for root_dir in "${AGENT_ROOTS[@]}"; do
     copy_regular_file "${REPO_ROOT}/SKILL.md" "${orchestrator_dst}"
     new_manifest+=("skills/${NAMESPACE}/SKILL.md")
 
-    # Remove stale files tracked in previous .rikka-manifest that no longer exist upstream
+    # Safely remove stale files tracked in previous .rikka-manifest strictly inside root_path/<layer>/<namespace>/
     if [[ -f "${manifest_file}" && ! -L "${manifest_file}" ]]; then
-        while IFS= read -r old_rel; do
+        real_agent_root=""
+        if [[ -d "${root_path}" ]]; then
+            real_agent_root="$(cd "${root_path}" && pwd -P)"
+        fi
+
+        while IFS= read -r old_rel || [[ -n "${old_rel}" ]]; do
+            old_rel="${old_rel%$'\r'}"
             [[ -z "${old_rel}" ]] && continue
+
+            if ! is_safe_manifest_entry "${old_rel}"; then
+                echo "Warning: Skipping untrusted .rikka-manifest entry: ${old_rel}" >&2
+                continue
+            fi
+
             keep="false"
             for cur_rel in "${new_manifest[@]}"; do
                 if [[ "${cur_rel}" == "${old_rel}" ]]; then
@@ -142,14 +177,24 @@ for root_dir in "${AGENT_ROOTS[@]}"; do
                     break
                 fi
             done
-            if [[ "${keep}" == "false" ]]; then
-                stale_path="${root_path}/${old_rel}"
-                if [[ -f "${stale_path}" && ! -L "${stale_path}" ]]; then
-                    if [[ "${DRY_RUN}" == "true" ]]; then
-                        echo "[DRY-RUN] remove stale ${stale_path#${TARGET_ROOT}/}"
-                    else
-                        rm -f "${stale_path}"
-                    fi
+
+            if [[ "${keep}" == "false" && -n "${real_agent_root}" ]]; then
+                stale_path="${real_agent_root}/${old_rel}"
+                stale_parent="$(dirname "${stale_path}")"
+                if [[ -d "${stale_parent}" && ! -L "${stale_parent}" && -f "${stale_path}" && ! -L "${stale_path}" ]]; then
+                    real_stale_parent="$(cd "${stale_parent}" && pwd -P)"
+                    case "${real_stale_parent}/" in
+                        "${real_agent_root}/"*)
+                            if [[ "${DRY_RUN}" == "true" ]]; then
+                                echo "[DRY-RUN] remove stale ${stale_path#${TARGET_ROOT}/}"
+                            else
+                                rm -f "${stale_path}"
+                            fi
+                            ;;
+                        *)
+                            echo "Warning: Refusing out-of-root stale path: ${stale_path}" >&2
+                            ;;
+                    esac
                 fi
             fi
         done < "${manifest_file}"
