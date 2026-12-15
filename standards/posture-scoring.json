@@ -1,6 +1,6 @@
 {
   "standard": "Rikka Weighted 6-Domain Security Posture Scoring Specification",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "scale": {
     "min_score": 0,
     "max_score": 100

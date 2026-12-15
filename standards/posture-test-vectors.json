@@ -1,0 +1,110 @@
+{
+  "standard": "Rikka Deterministic 6-Domain Posture Calculator Test Vectors",
+  "version": "1.2.1",
+  "vectors": [
+    {
+      "id": "POS-01-HARDENED-ALL-PASS",
+      "input": {
+        "root_reachable": true,
+        "domain_checks": {
+          "transport_crypto": ["pass", "pass", "pass"],
+          "http_headers_cookies": ["pass", "pass", "pass"],
+          "authentication_access": ["pass", "pass", "not_applicable", "pass"],
+          "exposure_supply_chain": ["pass", "pass", "pass", "pass"],
+          "perimeter_waf_input": ["pass", "pass", "pass"],
+          "capacity_resilience": ["pass", "pass"]
+        },
+        "flags": {}
+      },
+      "expected": {
+        "overall_score": 100.0,
+        "grade": "A+",
+        "hard_cap_ids": []
+      }
+    },
+    {
+      "id": "POS-02-STRESS-OUT-OF-SCOPE-NORMALIZED",
+      "input": {
+        "root_reachable": true,
+        "domain_checks": {
+          "transport_crypto": ["pass", "pass"],
+          "http_headers_cookies": ["pass", "pass", "fail"],
+          "authentication_access": ["pass", "pass"],
+          "exposure_supply_chain": ["pass", "pass", "pass", "fail"],
+          "perimeter_waf_input": ["pass", "pass"],
+          "capacity_resilience": null
+        },
+        "flags": {}
+      },
+      "expected": {
+        "overall_score": 88.9,
+        "grade": "A",
+        "hard_cap_ids": []
+      }
+    },
+    {
+      "id": "POS-03-KEV-HARD-CAP-F",
+      "input": {
+        "root_reachable": true,
+        "domain_checks": {
+          "transport_crypto": ["pass", "pass"],
+          "http_headers_cookies": ["pass", "pass"],
+          "authentication_access": ["pass", "pass"],
+          "exposure_supply_chain": ["pass", "fail"],
+          "perimeter_waf_input": ["pass", "pass"],
+          "capacity_resilience": ["pass"]
+        },
+        "flags": {
+          "unpatched_kev_high_confidence": true
+        }
+      },
+      "expected": {
+        "overall_score": 49.0,
+        "grade": "F",
+        "hard_cap_ids": ["HC-KEV-OR-CRITICAL"]
+      }
+    },
+    {
+      "id": "POS-04-OOB-BMC-HARD-CAP-D",
+      "input": {
+        "root_reachable": true,
+        "domain_checks": {
+          "transport_crypto": ["pass", "pass"],
+          "http_headers_cookies": ["pass", "pass"],
+          "authentication_access": ["pass", "pass"],
+          "exposure_supply_chain": ["pass", "pass"],
+          "perimeter_waf_input": ["pass", "fail"],
+          "capacity_resilience": ["pass"]
+        },
+        "flags": {
+          "public_oob_mgmt_or_db": true
+        }
+      },
+      "expected": {
+        "overall_score": 64.0,
+        "grade": "D",
+        "hard_cap_ids": ["HC-OOB-MGMT-OR-HIGH"]
+      }
+    },
+    {
+      "id": "POS-05-UNREACHABLE-ROOT-ZEROES-HEADERS",
+      "input": {
+        "root_reachable": false,
+        "domain_checks": {
+          "transport_crypto": ["fail"],
+          "http_headers_cookies": ["not_tested", "not_tested"],
+          "authentication_access": ["not_tested"],
+          "exposure_supply_chain": ["not_tested"],
+          "perimeter_waf_input": ["pass"],
+          "capacity_resilience": null
+        },
+        "flags": {}
+      },
+      "expected": {
+        "overall_score": 16.7,
+        "grade": "F",
+        "hard_cap_ids": []
+      }
+    }
+  ]
+}

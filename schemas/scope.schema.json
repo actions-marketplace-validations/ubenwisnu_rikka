@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ubenwisnu/rikka/schemas/scope.schema.json",
+  "title": "Rikka Machine-Readable Authorization & Rules of Engagement (RoE) Scope Manifest",
+  "description": "Machine-enforceable target authorization, network boundary, and stress kill-switch contract consumed by deterministic host runners prior to any assessment.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scope_id",
+    "roe_reference",
+    "authorized_by",
+    "valid_from",
+    "valid_until",
+    "environment",
+    "probing_mode",
+    "authorized_hosts",
+    "allowed_ports",
+    "follow_redirects"
+  ],
+  "properties": {
+    "scope_id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 64
+    },
+    "roe_reference": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 200
+    },
+    "authorized_by": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 160
+    },
+    "valid_from": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 40
+    },
+    "valid_until": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 40
+    },
+    "environment": {
+      "type": "string",
+      "enum": ["Production", "Staging", "UAT", "Development"]
+    },
+    "probing_mode": {
+      "type": "string",
+      "enum": ["passive_only", "active_readonly"]
+    },
+    "authorized_hosts": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 253
+      }
+    },
+    "allowed_ports": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+      }
+    },
+    "allowed_path_prefixes": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "string",
+        "pattern": "^/[a-zA-Z0-9._\\-/]*$"
+      }
+    },
+    "allow_private_targets": {
+      "type": "boolean"
+    },
+    "follow_redirects": {
+      "type": "boolean",
+      "const": false
+    },
+    "max_requests_per_second": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 100.0
+    },
+    "stress_kill_switch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["abort_on_breach", "max_5xx_ratio", "max_p99_ms"],
+      "properties": {
+        "abort_on_breach": { "type": "boolean", "const": true },
+        "max_5xx_ratio": { "type": "number", "minimum": 0.001, "maximum": 0.5 },
+        "max_p99_ms": { "type": "integer", "minimum": 100, "maximum": 60000 },
+        "maintenance_window_approved": { "type": "boolean" }
+      }
+    }
+  }
+}

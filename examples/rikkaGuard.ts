@@ -1,16 +1,30 @@
 /**
- * Reference Deterministic Host Guard & 6-Layer Brain Loader for Rikka (v1.2.0) — TypeScript / Node.js.
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine for Rikka (v1.2.1) — TypeScript / Node.js.
  */
 
+import { lookup } from "node:dns/promises";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { isIP } from "node:net";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+export const POLICY_VERSION = "1.2.1";
+
 export type AgentKey = "stress" | "va" | "pentest" | "analyst";
 export type SafeHttpMethod = "GET" | "HEAD" | "OPTIONS";
+export type CheckStatus = "pass" | "fail" | "not_applicable" | "not_tested";
 
 const ALLOWED_AGENTS = new Set<string>(["stress", "va", "pentest", "analyst"]);
 const ALLOWED_METHODS = new Set<string>(["GET", "HEAD", "OPTIONS"]);
+
+const DOMAIN_WEIGHTS: ReadonlyArray<readonly [string, number]> = [
+  ["transport_crypto", 20],
+  ["http_headers_cookies", 15],
+  ["authentication_access", 20],
+  ["exposure_supply_chain", 20],
+  ["perimeter_waf_input", 15],
+  ["capacity_resilience", 10],
+];
 
 const LAYERS: ReadonlyArray<readonly [string, string]> = [
   ["souls", "SOUL.md"],
@@ -96,18 +110,10 @@ export function assembleSystemPrompt(
   agent: string,
   namespace = "rikka",
 ): string {
-  if (!ALLOWED_AGENTS.has(agent)) {
-    throw new Error(`Unsupported Rikka agent key: ${agent}`);
-  }
-  if (!/^[a-zA-Z0-9_-]+$/.test(namespace)) {
-    throw new Error(`Invalid Rikka namespace: ${namespace}`);
-  }
-  if (!existsSync(projectRoot)) {
-    throw new Error(`Project root directory does not exist: ${projectRoot}`);
-  }
-  if (lstatSync(projectRoot).isSymbolicLink()) {
-    throw new Error(`Refusing symlinked projectRoot: ${projectRoot}`);
-  }
+  if (!ALLOWED_AGENTS.has(agent)) throw new Error(`Unsupported Rikka agent key: ${agent}`);
+  if (!/^[a-zA-Z0-9_-]+$/.test(namespace)) throw new Error(`Invalid Rikka namespace: ${namespace}`);
+  if (!existsSync(projectRoot)) throw new Error(`Project root directory does not exist: ${projectRoot}`);
+  if (lstatSync(projectRoot).isSymbolicLink()) throw new Error(`Refusing symlinked projectRoot: ${projectRoot}`);
 
   const realRoot = realpathSync(projectRoot);
   const sections: string[] = [];
@@ -121,9 +127,7 @@ export function assembleSystemPrompt(
       throw new Error(`Missing required Rikka cognitive layer [${folder}/${agent}/${filename}]`);
     }
     const body = stripFrontmatter(readFileSync(resolved, "utf8"));
-    if (!body) {
-      throw new Error(`Empty Rikka cognitive layer [${resolved}]`);
-    }
+    if (!body) throw new Error(`Empty Rikka cognitive layer [${resolved}]`);
     sections.push(body);
   }
 
@@ -182,34 +186,95 @@ export function sanitizeReadOnlyPath(
   return decoded;
 }
 
-function isDisallowedTargetHost(host: string): boolean {
+function isNonGlobalIpv4Bytes(a: number, b: number, c: number, d: number): boolean {
+  if ([a, b, c, d].some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224
+  );
+}
+
+function expandIpv6ToBytes(ip: string): number[] | null {
+  let working = ip.toLowerCase();
+  const v4Suffix = /^(.*:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(working);
+  if (v4Suffix) {
+    const octets = v4Suffix[2].split(".").map(Number);
+    if (octets.some((o) => o < 0 || o > 255)) return null;
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    working = `${v4Suffix[1]}${hi}:${lo}`;
+  }
+  const halves = working.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+  if ((halves.length === 1 && left.length !== 8) || missing < 0) return null;
+  const groups = [...left, ...Array<string>(missing).fill("0"), ...right];
+  if (groups.length !== 8) return null;
+  const bytes: number[] = [];
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    const val = parseInt(g, 16);
+    bytes.push((val >> 8) & 0xff, val & 0xff);
+  }
+  return bytes;
+}
+
+export function isNonGlobalIp(ip: string): boolean {
+  const family = isIP(ip);
+  if (family === 4) {
+    const p = ip.split(".").map(Number);
+    return isNonGlobalIpv4Bytes(p[0], p[1], p[2], p[3]);
+  }
+  if (family === 6) {
+    const bytes = expandIpv6ToBytes(ip);
+    if (!bytes) return true;
+    const prefixZeros = bytes.slice(0, 10).every((x) => x === 0);
+    if (
+      prefixZeros &&
+      ((bytes[10] === 0xff && bytes[11] === 0xff) ||
+        (bytes[10] === 0 &&
+          bytes[11] === 0 &&
+          !(bytes[12] === 0 && bytes[13] === 0 && bytes[14] === 0 && (bytes[15] === 0 || bytes[15] === 1))))
+    ) {
+      return isNonGlobalIpv4Bytes(bytes[12], bytes[13], bytes[14], bytes[15]);
+    }
+    if (bytes.slice(0, 15).every((x) => x === 0) && (bytes[15] === 0 || bytes[15] === 1)) return true;
+    if ((bytes[0] & 0xfe) === 0xfc || (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0x80) || bytes[0] === 0xff) {
+      return true;
+    }
+    if (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] === 0x0d && bytes[3] === 0xb8) return true;
+    if (bytes[0] === 0x01 && bytes[1] === 0x00 && bytes.slice(2, 8).every((x) => x === 0)) return true;
+    if (bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b) return true;
+    return false;
+  }
+  return true;
+}
+
+function isDisallowedTargetHost(rawHost: string): boolean {
   if (
-    host === "localhost" ||
-    host === "localhost.localdomain" ||
-    host === "metadata.google.internal" ||
-    host === "::1" ||
-    host === "0.0.0.0"
+    rawHost === "localhost" ||
+    rawHost === "localhost.localdomain" ||
+    rawHost === "metadata.google.internal"
   ) {
     return true;
   }
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (ipv4) {
-    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
-    if (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127)
-    ) {
-      return true;
-    }
+  if (/^(?:0x[0-9a-f]+|[0-9]+)$/i.test(rawHost)) return true;
+  if (!rawHost.includes(":") && /^[0-9.xXa-fA-F]+$/.test(rawHost)) {
+    if (!/^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/.test(rawHost)) return true;
   }
-  if (host.includes(":") && /^(::1$|fc|fd|fe80:)/i.test(host)) {
-    return true;
-  }
+  if (isIP(rawHost) !== 0) return isNonGlobalIp(rawHost);
   return false;
 }
 
@@ -218,12 +283,32 @@ export function validateReadOnlyRequest(
   rawUrl: string,
   allowedHosts: readonly string[],
   allowPrivateTargets = false,
-): { method: SafeHttpMethod; url: string; host: string; path: string } | null {
+  allowedPorts: readonly number[] = [80, 443],
+): {
+  method: SafeHttpMethod;
+  url: string;
+  host: string;
+  port: number;
+  path: string;
+  follow_redirects: false;
+  pinned_ips: string[];
+} | null {
   const upper = method.trim().toUpperCase();
   if (!ALLOWED_METHODS.has(upper)) return null;
 
-  const allowSet = new Set(allowedHosts.map((h) => h.trim().toLowerCase()).filter(Boolean));
-  if (allowSet.size === 0) return null;
+  const allowSet = new Set(allowedHosts.map((h) => h.trim().replace(/^\[|\]$/g, "").toLowerCase()).filter(Boolean));
+  const portSet = new Set(allowedPorts);
+  if (allowSet.size === 0 || portSet.size === 0) return null;
+
+  // Reject raw obfuscated authority host before URL() canonicalizes octal/hex/decimal into dotted IPv4
+  const authMatch = /^[a-zA-Z][a-zA-Z0-9+.\-]*:\/\/([^/?#]+)/.exec(rawUrl.trim());
+  if (!authMatch) return null;
+  const rawAuth = authMatch[1];
+  if (rawAuth.includes("@")) return null;
+  const rawAuthorityHost = rawAuth.startsWith("[")
+    ? rawAuth.slice(1, rawAuth.indexOf("]")).toLowerCase()
+    : rawAuth.split(":")[0].toLowerCase();
+  if (!allowPrivateTargets && isDisallowedTargetHost(rawAuthorityHost)) return null;
 
   let parsed: URL;
   try {
@@ -237,21 +322,47 @@ export function validateReadOnlyRequest(
   if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
 
   const host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (!host || !allowSet.has(host)) return null;
+  if (!host || (!allowSet.has(host) && !allowSet.has(rawAuthorityHost))) return null;
   if (!allowPrivateTargets && isDisallowedTargetHost(host)) return null;
+
+  const defaultPort = scheme === "https" ? 443 : 80;
+  const effectivePort = parsed.port ? Number(parsed.port) : defaultPort;
+  if (!portSet.has(effectivePort)) return null;
 
   const rawPath = parsed.pathname || "/";
   const safePath = rawPath === "/" ? "/" : sanitizeReadOnlyPath(rawPath);
   if (safePath === null) return null;
 
-  const portSuffix = parsed.port ? `:${parsed.port}` : "";
+  const portSuffix = effectivePort !== defaultPort ? `:${effectivePort}` : "";
   const hostFmt = host.includes(":") ? `[${host}]` : host;
   return {
     method: upper as SafeHttpMethod,
     url: `${scheme}://${hostFmt}${portSuffix}${safePath}`,
     host,
+    port: effectivePort,
     path: safePath,
+    follow_redirects: false,
+    pinned_ips: [],
   };
+}
+
+export async function validateAndResolveReadOnlyRequest(
+  method: string,
+  rawUrl: string,
+  allowedHosts: readonly string[],
+  allowPrivateTargets = false,
+  allowedPorts: readonly number[] = [80, 443],
+): Promise<ReturnType<typeof validateReadOnlyRequest>> {
+  const base = validateReadOnlyRequest(method, rawUrl, allowedHosts, allowPrivateTargets, allowedPorts);
+  if (!base) return null;
+  const records = await lookup(base.host, { all: true }).catch(() => []);
+  if (records.length === 0) return null;
+  const pinned: string[] = [];
+  for (const rec of records) {
+    if (!allowPrivateTargets && isNonGlobalIp(rec.address)) return null;
+    if (!pinned.includes(rec.address)) pinned.push(rec.address);
+  }
+  return { ...base, pinned_ips: pinned };
 }
 
 export function redactSecrets(text: string): string {
@@ -275,10 +386,14 @@ export function redactSecrets(text: string): string {
 }
 
 function sanitizeTextScalar(input: string, maxLength: number): string {
-  let clean = input.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
-  if (clean.length > maxLength) clean = `${clean.slice(0, maxLength)}...[TRUNCATED]`;
+  let clean = input.replace(
+    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u{e0000}-\u{e007f}]/gu,
+    "",
+  );
+  const codepoints = Array.from(clean);
+  if (codepoints.length > maxLength) clean = `${codepoints.slice(0, maxLength).join("")}...[TRUNCATED]`;
   clean = clean
-    .replace(/<\s*\/?\s*untrusted_target_telemetry\s*>/gi, "[ESCAPED_TELEMETRY_TAG]")
+    .replace(/<\s*\/?\s*untrusted_target_telemetry\b[^>]*>/gi, "[ESCAPED_TELEMETRY_TAG]")
     .replace(/!\[[^\]]*\]\(\s*<?https?:\/\/[^)\s>]+>?\s*\)/gi, "[STRIPPED_EXTERNAL_IMAGE]")
     .replace(/!\[[^\]]*\]\[[^\]]*\]/g, "[STRIPPED_REFERENCE_IMAGE]")
     .replace(/^\s*\[[^\]]+\]:\s*https?:\/\/\S+/gim, "[STRIPPED_REFERENCE_LINK]")
@@ -291,18 +406,37 @@ export function sanitizeStructure(
   maxFieldLength = 4096,
   maxDepth = 12,
   depth = 0,
+  maxArrayItems = 50,
+  maxObjectKeys = 60,
 ): unknown {
   if (depth > maxDepth) return "[TRUNCATED_MAX_DEPTH]";
   if (Array.isArray(value)) {
-    return value.map((item) => sanitizeStructure(item, maxFieldLength, maxDepth, depth + 1));
+    const out = value
+      .slice(0, maxArrayItems)
+      .map((item) => sanitizeStructure(item, maxFieldLength, maxDepth, depth + 1, maxArrayItems, maxObjectKeys));
+    if (value.length > maxArrayItems) out.push("...[TRUNCATED_ARRAY_ITEMS]");
+    return out;
   }
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
+    const entries = Object.entries(value);
+    for (let i = 0; i < entries.length; i++) {
+      if (i >= maxObjectKeys) {
+        out._truncated_keys = true;
+        break;
+      }
+      const [k, v] = entries[i];
       if (SENSITIVE_KEY_RE.test(k)) {
         out[k] = "[REDACTED]";
       } else {
-        out[sanitizeTextScalar(k, 256)] = sanitizeStructure(v, maxFieldLength, maxDepth, depth + 1);
+        out[sanitizeTextScalar(k, 256)] = sanitizeStructure(
+          v,
+          maxFieldLength,
+          maxDepth,
+          depth + 1,
+          maxArrayItems,
+          maxObjectKeys,
+        );
       }
     }
     return out;
@@ -311,16 +445,127 @@ export function sanitizeStructure(
   return value;
 }
 
+function utf8SafeByteSlice(text: string, maxBytes: number): string {
+  let out = "";
+  let used = 0;
+  for (const ch of text) {
+    const b = Buffer.byteLength(ch, "utf8");
+    if (used + b > maxBytes) break;
+    out += ch;
+    used += b;
+  }
+  return out;
+}
+
 export function wrapUntrustedTelemetry(
   telemetry: Record<string, unknown>,
   maxPayloadBytes = 65536,
   maxFieldLength = 4096,
+  sessionNonce?: string,
 ): string {
+  let tagName = "untrusted_target_telemetry";
+  if (sessionNonce !== undefined) {
+    if (!/^[a-zA-Z0-9_-]{4,64}$/.test(sessionNonce)) {
+      throw new Error("Invalid sessionNonce format");
+    }
+    tagName = `${tagName}_${sessionNonce}`;
+  }
+
   const sanitized = sanitizeStructure(telemetry, maxFieldLength);
   let json = JSON.stringify(sanitized, null, 2);
-  const buf = Buffer.from(json, "utf8");
-  if (buf.byteLength > maxPayloadBytes) {
-    json = `${buf.subarray(0, maxPayloadBytes).toString("utf8")}\n...[TRUNCATED_PAYLOAD_BYTE_CAP]`;
+  const origBytes = Buffer.byteLength(json, "utf8");
+  if (origBytes > maxPayloadBytes) {
+    const budget = Math.max(32, maxPayloadBytes - 160);
+    json = JSON.stringify({
+      _truncated: true,
+      original_bytes: origBytes,
+      max_payload_bytes: maxPayloadBytes,
+      preview: utf8SafeByteSlice(json, budget),
+    });
   }
-  return `<untrusted_target_telemetry>\n${json}\n</untrusted_target_telemetry>`;
+  return `<${tagName}>\n${json}\n</${tagName}>`;
+}
+
+function scoreToGrade(score: number): "A+" | "A" | "B" | "C" | "D" | "F" {
+  if (score >= 95.0) return "A+";
+  if (score >= 88.0) return "A";
+  if (score >= 78.0) return "B";
+  if (score >= 65.0) return "C";
+  if (score >= 50.0) return "D";
+  return "F";
+}
+
+export function calculatePostureScore(
+  domainChecks: Record<string, readonly CheckStatus[] | null | undefined>,
+  rootReachable = true,
+  flags: Record<string, boolean | undefined> = {},
+): {
+  policy_version: string;
+  overall_score: number;
+  grade: "A+" | "A" | "B" | "C" | "D" | "F";
+  domains: Record<string, number | null>;
+  triggered_hard_caps: Array<{ cap_id: string; max_score: number; reason: string }>;
+} {
+  const domainsOut: Record<string, number | null> = {};
+  let earnedPoints = 0;
+  let activeMax = 0;
+
+  for (const [domainId, maxPts] of DOMAIN_WEIGHTS) {
+    if (domainId === "capacity_resilience" && domainId in domainChecks && domainChecks[domainId] === null) {
+      domainsOut[domainId] = null;
+      continue;
+    }
+    activeMax += maxPts;
+    if (domainId === "http_headers_cookies" && !rootReachable) {
+      domainsOut[domainId] = 0;
+      continue;
+    }
+    const checks = domainChecks[domainId] ?? [];
+    const applicable = checks.filter((st) => st !== "not_applicable");
+    const score =
+      applicable.length === 0
+        ? rootReachable
+          ? maxPts
+          : 0
+        : Math.round((applicable.filter((st) => st === "pass").length / applicable.length) * maxPts * 10) / 10;
+    domainsOut[domainId] = score;
+    earnedPoints += score;
+  }
+
+  let overall = activeMax > 0 ? Math.round((earnedPoints / activeMax) * 1000) / 10 : 0;
+
+  const hardCaps: Array<{ cap_id: string; max_score: number; reason: string }> = [];
+  if (flags.unpatched_kev_high_confidence || flags.verified_critical_high_confidence) {
+    hardCaps.push({
+      cap_id: "HC-KEV-OR-CRITICAL",
+      max_score: 49,
+      reason: "Confirmed unpatched CISA KEV or verified Critical exposure (Confidence: High).",
+    });
+  }
+  if (flags.public_oob_mgmt_or_db || flags.verified_high_high_confidence) {
+    hardCaps.push({
+      cap_id: "HC-OOB-MGMT-OR-HIGH",
+      max_score: 64,
+      reason: "Public out-of-band management/database exposure or verified High finding.",
+    });
+  }
+  if (flags.client_secret_or_writable_upload) {
+    hardCaps.push({
+      cap_id: "HC-VENDOR-NEGLIGENCE",
+      max_score: 77,
+      reason: "Verified client-bundle secret leak, writable upload path, or multiple Medium findings.",
+    });
+  }
+
+  for (const cap of hardCaps) {
+    if (overall > cap.max_score) overall = cap.max_score;
+  }
+
+  return {
+    policy_version: POLICY_VERSION,
+    overall_score: overall,
+    grade: scoreToGrade(overall),
+    domains: domainsOut,
+    triggered_hard_caps: hardCaps,
+  };
 }

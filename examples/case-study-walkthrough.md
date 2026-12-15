@@ -1,16 +1,36 @@
 # End-to-End Anonymized Assessment Walkthrough (`ASM-DEMO-2026-01`)
 
-This walkthrough demonstrates a complete, vendor-neutral, non-destructive security assessment flow across **Rikka v1.2.0**—from collector-side secret redaction and Mode 1 (`assess`) planning to host-enforced read-only probing, Mode 2 (`challenge`) refutation, canonical `finding` + 6-domain `posture` scoring, and Mode 3 (`analyst`) executive synthesis.
+This illustrative walkthrough demonstrates a complete, vendor-neutral, non-destructive security assessment flow across **Rikka v1.2.1**—from machine-readable authorization (`scope.schema.json`), collector-side secret redaction, and Mode 1 (`assess`) planning to Mode 2 (`challenge`) refutation, canonical `finding` provenance backed by the real synthetic fixture [`examples/fixtures/app.js.map.sample`](fixtures/app.js.map.sample), deterministic 6-domain `posture` calculation, and Mode 3 (`analyst`) executive synthesis.
 
-> Every JSON payload in this document is automatically validated against `schemas/*.schema.json` by `tests/run-tests.py`.
+> Every JSON payload and SHA-256 artifact hash in this document is automatically verified against `schemas/*.schema.json` and `examples/fixtures/app.js.map.sample` by `tests/run-tests.py`.
 
 ---
 
-## 1. Target Context & Collector-Side Redacted Telemetry
+## 1. Machine-Readable Authorization & RoE Scope (`schemas/scope.schema.json`)
 
-- **Synthetic Target**: `https://portal.example.org` (Staging Web Application, Grey-Box Authorized RoE)
-- **Detected Fingerprint**: `Nginx`, `Laravel`, `Cloudflare Edge`, `OpenSSH_8.9p1 Ubuntu-3ubuntu0.10`
-- **Collector Data-Minimization Rule**: When checking `/.env` or bundle artifacts, the collector caps response bytes (`<= 4 KiB`), hashes the raw response locally (`SHA-256`), records only boolean content-signature matches, and runs `RikkaGuard::wrapUntrustedTelemetry()` so raw secrets and prompt-injection lures never reach the LLM.
+```json
+{
+  "scope_id": "TARGET-PORTAL-STG",
+  "roe_reference": "ROE-2026-STG-014",
+  "authorized_by": "VP of Engineering (Synthetic Demo)",
+  "valid_from": "2026-12-15T00:00:00Z",
+  "valid_until": "2026-12-22T23:59:59Z",
+  "environment": "Staging",
+  "probing_mode": "active_readonly",
+  "authorized_hosts": ["portal.example.org"],
+  "allowed_ports": [443],
+  "allowed_path_prefixes": ["/", "/build/assets/", "/_ignition/"],
+  "allow_private_targets": false,
+  "follow_redirects": false,
+  "max_requests_per_second": 10.0,
+  "stress_kill_switch": {
+    "abort_on_breach": true,
+    "max_5xx_ratio": 0.05,
+    "max_p99_ms": 4000,
+    "maintenance_window_approved": true
+  }
+}
+```
 
 ---
 
@@ -45,9 +65,9 @@ This walkthrough demonstrates a complete, vendor-neutral, non-destructive securi
 
 ## 3. Mode 2 — Challenger Second-Pass Verification (`schemas/challenge.schema.json`)
 
-After `RikkaGuard::validateReadOnlyRequest()` executes bounded `GET` probes against `portal.example.org`:
+After `RikkaGuard::validateReadOnlyRequest()` executes bounded `GET` probes (`follow_redirects: false`, DNS A/AAAA verified global):
 - `GET /.env` returned `HTTP 200` (`text/html`), matching the SHA-256 hash of `/` (SPA soft-404) → **rejected**.
-- `GET /build/assets/app.js.map` returned `HTTP 200` (`application/json`) containing `"version":3` and `"sources":["../../resources/js/app.js"]` → **confirmed** with mandatory provenance object (`EV-001`).
+- `GET /build/assets/app.js.map` returned the exact synthetic SourceMap v3 artifact [`examples/fixtures/app.js.map.sample`](fixtures/app.js.map.sample) (`SHA-256: cfb5588d1ad98ead07ff6451c5e1ab0314c4107954fa9e4225135b41bdbcf299`) → **confirmed** with mandatory structured `evidenceProvenance` object (`EV-001`).
 - `TCP/22` banner `OpenSSH_8.9p1 Ubuntu-3ubuntu0.10` matched an upstream version range on an Ubuntu LTS package → graded **`Confidence: Medium`**.
 
 ```json
@@ -75,10 +95,10 @@ After `RikkaGuard::validateReadOnlyRequest()` executes bounded `GET` probes agai
           "collected_at": "2026-12-15T08:15:00Z",
           "tool": "httpx",
           "tool_version": "1.6.10",
-          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "sha256": "cfb5588d1ad98ead07ff6451c5e1ab0314c4107954fa9e4225135b41bdbcf299",
           "redacted": true,
           "scope_id": "TARGET-PORTAL-STG",
-          "summary": "HTTP 200 application/json containing SourceMap v3 keys (version, sources, mappings)."
+          "summary": "HTTP 200 application/json matching examples/fixtures/app.js.map.sample (SourceMap v3)."
         }
       ]
     },
@@ -106,6 +126,8 @@ After `RikkaGuard::validateReadOnlyRequest()` executes bounded `GET` probes agai
   "severity": "Medium",
   "cvss_v31_score": 5.3,
   "cvss_v31_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+  "cvss_v40_score": 5.1,
+  "cvss_v40_vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N",
   "cwe_id": "CWE-540",
   "control_id": "RIKKA-CLNT-01",
   "evidence_state": "verified",
@@ -117,10 +139,10 @@ After `RikkaGuard::validateReadOnlyRequest()` executes bounded `GET` probes agai
       "collected_at": "2026-12-15T08:15:00Z",
       "tool": "httpx",
       "tool_version": "1.6.10",
-      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sha256": "cfb5588d1ad98ead07ff6451c5e1ab0314c4107954fa9e4225135b41bdbcf299",
       "redacted": true,
       "scope_id": "TARGET-PORTAL-STG",
-      "summary": "GET /build/assets/app.js.map -> HTTP 200 application/json (SourceMap v3)."
+      "summary": "GET /build/assets/app.js.map -> HTTP 200 application/json (fixture app.js.map.sample)."
     }
   ],
   "remediation": "Disable production source-map emission in Vite/Webpack (build.sourcemap = false) and block *.map access in Nginx via location ~* \\.map$ { deny all; } before promoting Staging to Production.",
@@ -132,19 +154,22 @@ After `RikkaGuard::validateReadOnlyRequest()` executes bounded `GET` probes agai
 
 ---
 
-## 5. Weighted 6-Domain Security Posture Score (`schemas/posture.schema.json`)
+## 5. Deterministic 6-Domain Security Posture Score (`schemas/posture.schema.json`)
+
+Computed deterministically by `RikkaGuard::calculatePostureScore()` (`policy_version: "1.2.1"`):
 
 ```json
 {
-  "overall_score": 84,
+  "policy_version": "1.2.1",
+  "overall_score": 84.0,
   "grade": "B",
   "domains": {
-    "transport_crypto": 19,
-    "http_headers_cookies": 13,
-    "authentication_access": 18,
-    "exposure_supply_chain": 14,
-    "perimeter_waf_input": 13,
-    "capacity_resilience": 7
+    "transport_crypto": 19.0,
+    "http_headers_cookies": 13.0,
+    "authentication_access": 18.0,
+    "exposure_supply_chain": 14.0,
+    "perimeter_waf_input": 13.0,
+    "capacity_resilience": 7.0
   },
   "triggered_hard_caps": []
 }
@@ -156,10 +181,10 @@ After `RikkaGuard::validateReadOnlyRequest()` executes bounded `GET` probes agai
 
 ```json
 {
-  "executive_summary": "Staging target TARGET-PORTAL-STG achieved an overall posture score of 84/100 (Grade B), demonstrating active TLS 1.3 encryption, working CSRF/rate-limit defenses, and clean /.env isolation, while exposing a downloadable frontend SourceMap (F-001) that must be closed prior to production release.\n\nExternal network assessment cannot observe internal OS package patch levels (F-002, Confidence: Medium) or host-level EDR/IAM controls; a quick white-box dpkg/SBOM check is recommended alongside the Staging release gate.",
+  "executive_summary": "Staging target TARGET-PORTAL-STG achieved an overall posture score of 84/100 (Grade B, policy v1.2.1), demonstrating active TLS 1.3 encryption, working CSRF/rate-limit defenses, and clean /.env isolation, while exposing a downloadable frontend SourceMap (F-001) that must be closed prior to production release.\n\nExternal network assessment cannot observe internal OS package patch levels (F-002, Confidence: Medium) or host-level EDR/IAM controls; a quick white-box dpkg/SBOM check is recommended alongside the Staging release gate.",
   "pillar_insights": {
-    "stress": "Under k6 load up to 50 concurrent VUs, TARGET-PORTAL-STG maintained p95 latency at 310.4 ms with 0% HTTP 5xx errors; HTTP 429 responses on /auth/login confirmed active throttling.",
-    "va": "Verified Medium finding F-001 (/build/assets/app.js.map exposed, CWE-540, RIKKA-CLNT-01); Ubuntu OpenSSH banner F-002 graded Confidence: Medium pending OS backport verification.",
+    "stress": "Under k6 load up to 50 concurrent VUs with abortOnFail kill-switches armed, TARGET-PORTAL-STG maintained p95 latency at 310.4 ms with 0% HTTP 5xx errors; HTTP 429 responses on /auth/login confirmed active throttling.",
+    "va": "Verified Medium finding F-001 (/build/assets/app.js.map exposed, CWE-540, RIKKA-CLNT-01, SHA-256 verified); Ubuntu OpenSSH banner F-002 graded Confidence: Medium pending OS backport verification.",
     "pentest": "Unauthenticated forced-browsing probes to /admin redirected cleanly to SSO (302), X-Forwarded-Host injection (WSTG-INPV-17) was rejected, and OPTIONS on /storage/ refused write verbs (WSTG-CONF-06)."
   },
   "cross_pillar_correlation": "Strong origin authentication and login throttling prevented credential-stuffing saturation during k6 testing, but the exposed SourceMap (F-001) reveals internal API route shapes that lower reconnaissance effort if promoted to Production.",
@@ -181,6 +206,6 @@ After `RikkaGuard::validateReadOnlyRequest()` executes bounded `GET` probes agai
       "window": "14-30 Days"
     }
   ],
-  "compliance_readiness": "Aligned with OWASP ASVS v4.0 V14.2 and ISO/IEC 27001:2022 A.8.8/A.8.29 once Staging release gate F-001 is resolved and white-box SBOM verification (F-002) is recorded."
+  "compliance_readiness": "Aligned with OWASP ASVS v4.0.3/v5.0 V14.2 and ISO/IEC 27001:2022 A.8.8/A.8.29 once Staging release gate F-001 is resolved and white-box SBOM verification (F-002) is recorded."
 }
 ```

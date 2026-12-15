@@ -1,7 +1,7 @@
 {
   "name": "rikka",
-  "version": "1.2.0",
-  "description": "Rikka — 6-Layer Cognitive Knowledge Framework for Authorized Non-Destructive Security Audit Testing (Stress Testing, Vulnerability Assessment, Safe Penetration Testing & Executive Governance) with OWASP WSTG v4.2 & Posture Registries, Draft 2020-12 JSON Schemas, and PHP/Python/TypeScript Deterministic Host Guards.",
+  "version": "1.2.1",
+  "description": "Rikka — 6-Layer Cognitive Knowledge Framework for Authorized Non-Destructive Security Audit Testing (Stress Testing, Vulnerability Assessment, Safe Penetration Testing & Executive Governance) with OWASP WSTG v4.2 Registry, Deterministic 6-Domain Posture Calculator, Draft 2020-12 JSON Schemas, and PHP/Python/TypeScript Host Guards.",
   "author": {
     "name": "Uben Wisnu",
     "url": "https://github.com/ubenwisnu"

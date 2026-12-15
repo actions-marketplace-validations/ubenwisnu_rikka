@@ -6,7 +6,7 @@ description: >
 layer: rules
 agent: va
 enforcement: immutable
-version: 1.2.0
+version: 1.2.1
 last_updated: 2026-12-15
 ---
 

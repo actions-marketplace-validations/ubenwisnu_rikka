@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ubenwisnu/rikka/schemas/finding.schema.json",
   "title": "Rikka Canonical Security Finding Record",
-  "description": "Normalized finding schema linking provenance-tracked technical evidence, OWASP/RIKKA/CWE/CVSS identifiers, confidence, and scope limitations.",
+  "description": "Normalized finding schema linking provenance-tracked technical evidence, OWASP/RIKKA/CWE/CVSS (v3.1 + optional v4.0 & EPSS) identifiers, confidence, and scope limitations. Verified findings require structured SHA-256 provenance objects.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -18,7 +18,7 @@
     "evidenceProvenance": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["evidence_id", "source", "redacted"],
+      "required": ["evidence_id", "source", "collected_at", "tool", "sha256", "redacted"],
       "properties": {
         "evidence_id": { "type": "string", "minLength": 1, "maxLength": 64 },
         "source": {
@@ -64,6 +64,25 @@
       "type": ["string", "null"],
       "pattern": "^CVSS:3\\.1/[A-Z:/]+$"
     },
+    "cvss_v40_score": {
+      "type": ["number", "null"],
+      "minimum": 0.0,
+      "maximum": 10.0
+    },
+    "cvss_v40_vector": {
+      "type": ["string", "null"],
+      "pattern": "^CVSS:4\\.0/[A-Z0-9:/\\-]+$"
+    },
+    "epss_score": {
+      "type": ["number", "null"],
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
+    "epss_percentile": {
+      "type": ["number", "null"],
+      "minimum": 0.0,
+      "maximum": 1.0
+    },
     "cwe_id": {
       "type": ["string", "null"],
       "pattern": "^CWE-[0-9]+$"
@@ -102,6 +121,21 @@
       "items": {
         "type": "string",
         "maxLength": 300
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "evidence_state": { "const": "verified" }
+    },
+    "required": ["evidence_state"]
+  },
+  "then": {
+    "properties": {
+      "evidence_refs": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "$ref": "#/$defs/evidenceProvenance" }
       }
     }
   }

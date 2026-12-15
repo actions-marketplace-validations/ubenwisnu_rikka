@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ubenwisnu/rikka/schemas/challenge.schema.json",
   "title": "Rikka Mode 2 Challenger Decisions",
-  "description": "Structured output contract for Rikka Mode 2 (challenge) refutation and evidence-confidence grading. Enforces mandatory verified evidence references whenever verdict is 'confirmed'.",
+  "description": "Structured output contract for Rikka Mode 2 (challenge) refutation and evidence-confidence grading. Enforces mandatory structured SHA-256 evidence provenance objects whenever verdict is 'confirmed'.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,7 +12,7 @@
     "evidenceProvenance": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["evidence_id", "source", "redacted"],
+      "required": ["evidence_id", "source", "collected_at", "tool", "sha256", "redacted"],
       "properties": {
         "evidence_id": { "type": "string", "minLength": 1, "maxLength": 64 },
         "source": {
@@ -107,7 +107,8 @@
             "evidence_state": { "const": "verified" },
             "evidence_refs": {
               "type": "array",
-              "minItems": 1
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/evidenceProvenance" }
             }
           }
         }

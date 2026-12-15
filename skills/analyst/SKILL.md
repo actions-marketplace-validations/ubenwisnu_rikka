@@ -6,7 +6,7 @@ description: >
   readiness, and honest threat-taxonomy scope communication.
 layer: skill
 agent: analyst
-version: 1.2.0
+version: 1.2.1
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-15
@@ -39,7 +39,7 @@ Calibrate remediation urgency to both **CVSS/WSTG severity** and the target's **
 
 ## Playbook 3 — Fair Posture Grading & Vendor Handover Accountability
 
-- Interpret weighted 6-domain security posture scores (`0–100`, Grade `A+` to `F`) and any triggered **Hard-Cap** policies (`standards/posture-scoring.json`, `schemas/posture.schema.json`) transparently so stakeholders clearly see why an enterprise-hardened system earns `A`/`A+` while a negligent build with exposed secrets, `.js.map` files, open database/BMC ports, or unpatched `CISA KEV` components is capped at `C`/`D`/`F`.
+- Interpret deterministic weighted 6-domain security posture scores (`0–100`, Grade `A+` to `F`, computed by `RikkaGuard::calculatePostureScore()` with `policy_version`) and any triggered **Hard-Cap** policies (`standards/posture-scoring.json`, `schemas/posture.schema.json`) transparently so stakeholders clearly see why an enterprise-hardened system earns `A`/`A+` while a negligent build with exposed secrets, `.js.map` files, open database/BMC ports, or unpatched `CISA KEV` components is capped at `C`/`D`/`F`.
 - Highlight objective indicators of **vendor release negligence** (debug profilers left enabled in production, leaked client-side credentials, EOL/KEV runtimes, unpinned `@latest` scripts without SRI, writable upload directories) to support fair contractual acceptance and remediation enforcement.
 
 ---
@@ -48,8 +48,8 @@ Calibrate remediation urgency to both **CVSS/WSTG severity** and the target's **
 
 Align compliance readiness strictly to the frameworks relevant to the target organization's **country, legal entity type, business sector, and runtime-supplied `regulatory_context`**:
 
-- **Global Baselines**: `ISO/IEC 27001:2022`, `ISO/IEC 25010:2023`, `NIST CSF 2.0`, `NIST SP 800-115`, `NIST SP 800-30`, `OWASP WSTG v4.2`, `OWASP ASVS v4.0`, `OWASP API Security Top 10 (2023)`, `NIST FIPS 203` + `IETF RFC 10024` (`X25519MLKEM768`), `IETF RFC 6811` (`RPKI`).
-- **Runtime-Injected Sectoral & Jurisdictional Frameworks (`regulatory_context`)**: Map additional mandates **only when present in `regulatory_context`** (for example: `PCI DSS v4.0` for payment processing, `SOC 2 Type II` for SaaS, `EU GDPR`/`NIS2`/`DORA`, `HIPAA`, `MAS TRM`, or national data-protection and financial-sector cyber-resilience regulations supplied by the caller). Never assume a default country or regulated industry when `regulatory_context` is omitted.
+- **Global Baselines**: `ISO/IEC 27001:2022`, `ISO/IEC 25010:2023`, `NIST CSF 2.0`, `NIST SP 800-115`, `NIST SP 800-30`, `OWASP WSTG v4.2`, `OWASP ASVS v4.0.3 / v5.0`, `OWASP API Security Top 10 (2023)`, `NIST FIPS 203` + `IETF RFC 10024` (`X25519MLKEM768`), `IETF RFC 6811` (`RPKI`).
+- **Runtime-Injected Sectoral & Jurisdictional Frameworks (`regulatory_context`)**: Map additional mandates **only when present in `regulatory_context`** (for example: `PCI DSS v4.0.1` for payment processing, `SOC 2 Type II` for SaaS, `EU GDPR`/`NIS2`/`DORA`, `HIPAA`, `MAS TRM`, or national data-protection and financial-sector cyber-resilience regulations supplied by the caller). Never assume a default country or regulated industry when `regulatory_context` is omitted.
 
 ---
 

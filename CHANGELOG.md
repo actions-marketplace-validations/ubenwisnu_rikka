@@ -6,34 +6,37 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
-## [1.2.0] - 2026-12-15
+## [1.2.1] - 2026-12-15
 
 ### Ditambahkan
-- **Sumber Tunggal Token Mutatif (`standards/mutating-tokens.json`)**: Daftar terpusat 35 token aksi destruktif/administratif dan 14 *substring* tergabung yang dibaca secara identik oleh guard PHP, Python, dan TypeScript dengan uji paritas otomatis.
-- **Spesifikasi & Skema Skor Postur 6 Domain (`standards/posture-scoring.json` & `schemas/posture.schema.json`)**: Dokumentasi transparan bobot 6 domain (`0–100`, Grade `A+` s.d. `F`) beserta 3 aturan *Hard-Cap* (`HC-KEV-OR-CRITICAL`, `HC-OOB-MGMT-OR-HIGH`, `HC-VENDOR-NEGLIGENCE`).
-- **Adaptor TypeScript Penuh (`examples/rikkaGuard.ts`) & *Request Policy Guard* (`validateReadOnlyRequest`)**: Implementasi referensi setara di PHP, Python, dan TypeScript yang mengikat metode HTTP (`GET`/`HEAD`/`OPTIONS`), skema (`http`/`https`), *host allowlist*, blokir IP privat/loopback/cloud metadata (`169.254.169.254`), dan sanitasi jalur baca-saja.
-- **Studi Kasus *End-to-End* Teranonimisasi (`examples/case-study-walkthrough.md`)**: Contoh lengkap alur penilaian dari telemetri tersanitasi → `assess` → `challenge` → `finding` → `posture` → `analyst` yang divalidasi langsung terhadap Draft 2020-12 JSON Schema di CI.
-- **Tata Kelola Repositori & *Threat Model***: Penambahan `.github/CODEOWNERS` dan perluasan model ancaman operasional, aturan minimalisasi data `/.env`, panduan CSP sisi *render*, serta batasan yang diketahui pada `SECURITY.md`.
+- **Mesin Kalkulasi Skor Postur 6 Domain Deterministik (`calculatePostureScore` & `standards/posture-test-vectors.json`)**: Implementasi perhitungan skor `0–100`, Grade `A+`–`F`, normalisasi domain `capacity_resilience` saat `null`, pembedaan `pass`/`fail`/`not_applicable`/`not_tested`, pencatatan `policy_version`, dan 3 *Hard-Cap* yang identik di PHP, Python, dan TypeScript.
+- **Kontrak *Scope* & Otorisasi Terbaca-Mesin (`schemas/scope.schema.json`)**: Skema manifes RoE formal yang mengikat `probing_mode` (`passive_only` vs `active_readonly`), `authorized_hosts`, `allowed_ports`, `follow_redirects: false`, dan ambang *kill-switch* `stress_kill_switch` (`abort_on_breach: true`).
+- **Fixture Artefak Nyata & Vektor Uji IP Lintas Bahasa (`examples/fixtures/app.js.map.sample` & `standards/ip-request-test-vectors.json`)**: Menggantikan hash ilustrasi kosong pada studi kasus dengan hash SHA-256 nyata (`cfb5588d...`) yang diverifikasi otomatis terhadap berkas *fixture*, ditambah 12 vektor uji request/IP lintas bahasa.
+- **Dukungan `CVSS v4.0`, `FIRST EPSS`, & *Session Nonce* Telemetri**: Field opsional `cvss_v40_score`, `cvss_v40_vector`, `epss_score`, dan `epss_percentile` pada `schemas/finding.schema.json`, parameter `sessionNonce` (`<untrusted_target_telemetry_NONCE>`) pada `wrapUntrustedTelemetry()`, serta tabel anggaran token terukur (~6,0K–7,3K token per agen) di `README.md`.
 
 ### Diperbaiki & Diperkeras
-- **Redaksi Kredensial Struktural Pra-JSON (`sanitizeStructure`)**: Memperbaiki celah redaksi pada objek/array JSON (`{"password": "..."}`, `{"api_key": "..."}`, `Cookie`/`Set-Cookie`) dengan meredaksi struktur rekursif berdasarkan nama *key* **sebelum** serialisasi JSON, disertai penambahan pola Stripe (`sk_live_*`/`rk_live_*`), Google (`AIza*`), dan kredensial URL/DSN (`postgres://user:pass@host`), `JSON_THROW_ON_ERROR`, serta batas ukuran *field*/telemetri (`maxFieldLength`, `maxPayloadBytes`).
-- **Penutupan Celah Traversal `.rikka-manifest` & *Symlink Containment***: `scripts/sync-to-project.sh` kini memvalidasi setiap baris `.rikka-manifest` terhadap pola ketat `^(souls|rules|skills|styles|workflows|memorys)/<namespace>/[A-Za-z0-9._/-]+\.md$` dan memeriksa *canonical parent path* sebelum menghapus berkas usang; `assembleSystemPrompt()` di ketiga bahasa menolak *symlink* dan memeriksa *canonical containment* di bawah `projectRoot`.
-- **Deteksi *camelCase* & Kata Gabungan pada `sanitizeReadOnlyPath()`**: Menutup celah `/deleteUser`, `/api/userdelete`, `/logoff`, `/cache/clear`, `/system/restart`, `/app/shutdown`, `/admin/disable`, dan `/account/deactivate`, serta mendukung parameter *prefix allowlist* opsional.
-- **Netralisasi *Beacon* Eksfiltrasi Diperluas**: Menutup `<img ...>`, `![x](<https://...>)`, gambar referensi `![x][1]`, dan definisi tautan referensi di samping kontrol `CSP img-src 'self'` pada sisi penampil laporan.
-- **Bukti Kondisional Wajib & Validasi Instans Draft 2020-12 (`schemas/`)**: `challenge.schema.json` kini mewajibkan `evidence_state: "verified"`, `confidence`, dan `evidence_refs` (`minItems: 1`) saat `verdict == "confirmed"`; `finding.schema.json` mendukung objek *evidence provenance* (`sha256`, `tool`, `collected_at`, `redacted`); `analyst-report.schema.json` memperketat tipe properti; `assess.schema.json` memakai *negative lookahead* terhadap `..`, `//`, dan token mutatif.
-- **Ketepatan Semantik WSTG, Pengerasan CI & Pemindai *Prompt-Injection* Markdown**: Menghapus pencantuman `WSTG-ATHN-01` dari topik OIDC/Passkey (`RIKKA-IDN-01`), menge-pin SHA commit seluruh GitHub Actions dengan `permissions: contents: read` + `jsonschema==4.23.0` + Node 22 + PHP 8.4 + dukungan `secrets.RIKKA_CUSTOM_LEAK_REGEX`, memperjelas disklaimer sertifikasi persona AI di `SOUL.md`/`README.md`, serta menambahkan pemindaian otomatis seluruh berkas Markdown terhadap sisipan *prompt injection* tersembunyi.
+- **Penutupan Bypass IPv4-Mapped IPv6, Notasi IP Tersamar, Port Allowlist & DNS Pinning (`validateReadOnlyRequest`)**: Menutup bypass `[::ffff:169.254.169.254]` / `[::ffff:127.0.0.1]`, CGNAT `100.64.0.0/10`, `TEST-NET` (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), dan IPv4 oktal/desimal/hex (`0177.0.0.1`, `2130706433`, `0x7f000001`) secara seragam di PHP, Python, dan TypeScript; menambahkan `allowedPorts` (`[80, 443]` default), opsi pra-resolusi DNS `A`/`AAAA` (`pinned_ips`), dan `follow_redirects: false`.
+- **Pemangkasan Telemetri Selalu Menghasilkan JSON Valid & Aman UTF-8**: Mengganti pemotongan string mentah pasca-`json_encode` dengan pembatasan item array/key pra-serialisasi serta amplop JSON valid `{"_truncated": true, "original_bytes": ..., "preview": "..."}` berbasis batas byte UTF-8 aman (`mb_strcut` / *codepoint slice*).
+- **Kewajiban Objek `evidenceProvenance` Terstruktur pada `confirmed` / `verified`**: Memperketat `schemas/challenge.schema.json` dan `schemas/finding.schema.json` agar status `confirmed` / `verified` menolak referensi teks bebas dan wajib menyertakan objek provenance ber-SHA-256.
+- **Pemeriksaan *Symlink* Seluruh Rantai *Ancestor* pada `scripts/sync-to-project.sh`**: Menambahkan `assert_no_symlink_chain` dari `TARGET_ROOT` hingga setiap subdirektori perantara sebelum salin maupun hapus berkas usang, serta memperbarui rujukan standar ke `PCI DSS v4.0.1` dan `OWASP ASVS v4.0.3 / v5.0` beserta aturan *kill-switch* `k6` pada `rules/stress/RULES.md`.
+
+---
+
+## [1.2.0] - 2026-12-15
+
+### Ditambahkan & Diperkeras
+- Sumber tunggal `standards/mutating-tokens.json`, spesifikasi `standards/posture-scoring.json`, `schemas/posture.schema.json`, adaptor `examples/rikkaGuard.ts`, studi kasus `examples/case-study-walkthrough.md`, `.github/CODEOWNERS`, redaksi struktural pra-JSON, dan CI GitHub Actions ter-pin SHA.
 
 ---
 
 ## [1.1.0] - 2026-12-15
 
 ### Ditambahkan
-- **Registri Kontrol Resmi (`standards/owasp-wstg-v42.json`)**, **5 JSON Schema Draft 2020-12 awal (`schemas/`)**, **implementasi awal `RikkaGuard` (PHP & Python)**, serta **rangkaian pengujian unit (`tests/run-tests.py`)**.
-- Koreksi ID OWASP WSTG v4.2 (`WSTG-INPV-17`, `WSTG-CONF-05`, `WSTG-CONF-06`/`09`, `RIKKA-*`), rujukan ganda **NIST FIPS 203 + IETF RFC 10024**, pemisahan ambang `CVE-2026-129289`, dan penyeragaman YAML *frontmatter* 26 berkas kognitif.
+- Registri `standards/owasp-wstg-v42.json`, 5 JSON Schema Draft 2020-12 awal, `RikkaGuard` PHP/Python, koreksi WSTG v4.2 & RFC 10024, serta `tests/run-tests.py`.
 
 ---
 
 ## [1.0.0] - 2026-12-14 *(Digantikan oleh Baseline Bersih v1.1.0+)*
 
 ### Catatan Riwayat
-- Prototipe perdana arsitektur kognitif 6 lapis (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`) dan taksonomi 32 kelas serangan siber. Riwayat Git prototipe `v1.0.0` telah digantikan oleh repositori *clean baseline* sejak `v1.1.0`.
+- Prototipe perdana arsitektur kognitif 6 lapis (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`) dan taksonomi 32 kelas serangan siber.

@@ -9,33 +9,44 @@ use JsonException;
 use RuntimeException;
 
 /**
- * Reference Deterministic Host Guard & 6-Layer Brain Loader for Rikka (v1.2.0).
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine for Rikka (v1.2.1).
  *
- * Security boundary reminder: Prompt layers guide LLM reasoning, whereas hard
- * operational safety (agent allowlists, symlink-safe canonical path containment,
- * HTTP method & host request guards, URL-decoded/camelCase path validation,
- * structural pre-JSON secret redaction, payload byte caps, and MITRE ATLAS
- * AML.T0051 telemetry fencing) MUST be enforced deterministically in host code.
+ * Enforces deterministic host-side security boundaries:
+ *  - Agent allowlists & symlink-safe canonical path containment
+ *  - HTTP method, port allowlist, host allowlist, full non-global IP/IPv6/mapped-IPv4/obfuscated-IP
+ *    SSRF protection, optional DNS A/AAAA resolution pinning, and redirect-disabled policy
+ *  - 3-pass URL-decoded, camelCase & concatenated mutating-token path guard
+ *  - Pre-JSON structural secret redaction, UTF-8-safe valid-JSON payload byte caps, and optional
+ *    per-session random delimiter nonces (MITRE ATLAS AML.T0051)
+ *  - Deterministic 6-domain security posture scoring with Hard-Caps (standards/posture-scoring.json)
  */
 final class RikkaGuard
 {
+    public const POLICY_VERSION = '1.2.1';
+
     /**
-     * Allowed specialist agent keys.
-     *
      * @var list<string>
      */
     private const ALLOWED_AGENTS = ['stress', 'va', 'pentest', 'analyst'];
 
     /**
-     * Allowed non-destructive HTTP methods.
-     *
      * @var list<string>
      */
     private const ALLOWED_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
     /**
-     * Ordered 6-layer cognitive files.
-     *
+     * @var array<string, int>
+     */
+    private const DOMAIN_WEIGHTS = [
+        'transport_crypto' => 20,
+        'http_headers_cookies' => 15,
+        'authentication_access' => 20,
+        'exposure_supply_chain' => 20,
+        'perimeter_waf_input' => 15,
+        'capacity_resilience' => 10,
+    ];
+
+    /**
      * @var array<string, string>
      */
     private const LAYERS = [
@@ -48,8 +59,6 @@ final class RikkaGuard
     ];
 
     /**
-     * Fallback mutating token blocklist synchronized 1:1 with standards/mutating-tokens.json.
-     *
      * @var list<string>
      */
     public const DEFAULT_MUTATING_TOKENS = [
@@ -61,8 +70,6 @@ final class RikkaGuard
     ];
 
     /**
-     * Fallback concatenated substring blocklist synchronized 1:1 with standards/mutating-tokens.json.
-     *
      * @var list<string>
      */
     public const DEFAULT_CONCATENATED_SUBSTRINGS = [
@@ -70,16 +77,10 @@ final class RikkaGuard
         'revoke', 'shutdown', 'signoff', 'signout', 'truncate', 'uninstall', 'unsubscribe',
     ];
 
-    /**
-     * Sensitive dictionary/JSON key pattern redacted structurally before serialization.
-     */
     private const SENSITIVE_KEY_REGEX = '/(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|authorization|proxy-authorization|cookie|set-cookie|session(?:[_-]?id)?|dsn|connection[_-]?string|credentials?)/i';
 
     /**
      * Fail-closed, symlink-safe 6-layer system prompt assembler.
-     *
-     * @throws InvalidArgumentException If agent or namespace contains unsafe characters.
-     * @throws RuntimeException If any required cognitive layer file is missing, empty, or escapes projectRoot via symlink.
      */
     public static function assembleSystemPrompt(
         string $projectRoot,
@@ -106,11 +107,10 @@ final class RikkaGuard
         $sections = [];
 
         foreach (self::LAYERS as $folder => $filename) {
-            $candidates = [
+            $resolved = self::resolveContainedFile($realRoot, [
                 "{$realRoot}/.agents/{$folder}/{$namespace}/{$agent}/{$filename}",
                 "{$realRoot}/{$folder}/{$agent}/{$filename}",
-            ];
-            $resolved = self::resolveContainedFile($realRoot, $candidates);
+            ]);
             if ($resolved === null) {
                 throw new RuntimeException("Missing required Rikka cognitive layer [{$folder}/{$agent}/{$filename}].");
             }
@@ -138,19 +138,14 @@ final class RikkaGuard
     }
 
     /**
-     * Deterministic read-only GET path validator with iterative URL-decoding, camelCase splitting,
-     * concatenated token checks, and optional catalog prefix allowlisting.
+     * Deterministic read-only GET path validator.
      *
      * @param  list<string>|null  $allowedPrefixes
      */
     public static function sanitizeReadOnlyPath(string $rawPath, ?array $allowedPrefixes = null): ?string
     {
         $candidate = trim($rawPath);
-        if ($candidate === '' || strlen($candidate) > 160) {
-            return null;
-        }
-
-        if (preg_match('/[\x00-\x1F\x7F]/', $candidate) === 1) {
+        if ($candidate === '' || strlen($candidate) > 160 || preg_match('/[\x00-\x1F\x7F]/', $candidate) === 1) {
             return null;
         }
 
@@ -188,8 +183,7 @@ final class RikkaGuard
 
         [$mutatingTokens, $concatSubstrings] = self::loadMutatingRules();
 
-        $segments = explode('/', trim($decoded, '/'));
-        foreach ($segments as $segment) {
+        foreach (explode('/', trim($decoded, '/')) as $segment) {
             if ($segment === '.' || $segment === '..') {
                 return null;
             }
@@ -227,17 +221,21 @@ final class RikkaGuard
     }
 
     /**
-     * Request-level deterministic policy guard binding HTTP method, scheme, host allowlist,
-     * IP/metadata SSRF exclusion, and read-only path sanitization.
+     * Request-level deterministic policy guard enforcing method, scheme, host allowlist,
+     * port allowlist, comprehensive non-global IPv4/IPv6/mapped-IPv4/obfuscated-IP blocking,
+     * optional DNS A/AAAA pre-resolution pinning (anti-DNS-rebinding), and follow_redirects=false.
      *
      * @param  list<string>  $allowedHosts
-     * @return array{method: string, url: string, host: string, path: string}|null
+     * @param  list<int>  $allowedPorts
+     * @return array{method: string, url: string, host: string, port: int, path: string, follow_redirects: false, pinned_ips: list<string>}|null
      */
     public static function validateReadOnlyRequest(
         string $method,
         string $url,
         array $allowedHosts,
-        bool $allowPrivateTargets = false
+        bool $allowPrivateTargets = false,
+        array $allowedPorts = [80, 443],
+        bool $resolveDns = false
     ): ?array {
         $upperMethod = strtoupper(trim($method));
         if (! in_array($upperMethod, self::ALLOWED_METHODS, true)) {
@@ -245,10 +243,10 @@ final class RikkaGuard
         }
 
         $normalizedAllowlist = array_values(array_filter(array_map(
-            static fn (string $h): string => strtolower(trim($h)),
+            static fn (string $h): string => strtolower(trim($h, " \t\n\r\0\x0B[]")),
             $allowedHosts
         )));
-        if ($normalizedAllowlist === []) {
+        if ($normalizedAllowlist === [] || $allowedPorts === []) {
             return null;
         }
 
@@ -266,13 +264,44 @@ final class RikkaGuard
             return null;
         }
 
-        $host = strtolower(trim((string) ($parts['host'] ?? ''), '[]'));
-        if ($host === '' || ! in_array($host, $normalizedAllowlist, true)) {
+        $rawHost = strtolower(trim((string) ($parts['host'] ?? ''), '[]'));
+        if ($rawHost === '' || ! in_array($rawHost, $normalizedAllowlist, true)) {
             return null;
         }
 
-        if (! $allowPrivateTargets && self::isDisallowedTargetHost($host)) {
+        $port = isset($parts['port']) ? (int) $parts['port'] : ($scheme === 'https' ? 443 : 80);
+        if (! in_array($port, $allowedPorts, true)) {
             return null;
+        }
+
+        if (! $allowPrivateTargets && self::isDisallowedTargetHost($rawHost)) {
+            return null;
+        }
+
+        $pinnedIps = [];
+        if ($resolveDns) {
+            if (filter_var($rawHost, FILTER_VALIDATE_IP) !== false) {
+                $pinnedIps = [$rawHost];
+            } else {
+                $records = @dns_get_record($rawHost, DNS_A | DNS_AAAA);
+                if (! is_array($records) || $records === []) {
+                    return null;
+                }
+                foreach ($records as $rec) {
+                    $ip = (string) ($rec['ip'] ?? $rec['ipv6'] ?? '');
+                    if ($ip === '') {
+                        continue;
+                    }
+                    if (! $allowPrivateTargets && self::isNonGlobalIp($ip)) {
+                        return null;
+                    }
+                    $pinnedIps[] = $ip;
+                }
+                $pinnedIps = array_values(array_unique($pinnedIps));
+                if ($pinnedIps === []) {
+                    return null;
+                }
+            }
         }
 
         $rawPath = (string) ($parts['path'] ?? '/');
@@ -281,14 +310,18 @@ final class RikkaGuard
             return null;
         }
 
-        $portSuffix = isset($parts['port']) ? ':'.(int) $parts['port'] : '';
-        $hostFormatted = str_contains($host, ':') ? "[{$host}]" : $host;
+        $defaultPort = ($scheme === 'https') ? 443 : 80;
+        $portSuffix = ($port !== $defaultPort) ? ":{$port}" : '';
+        $hostFormatted = str_contains($rawHost, ':') ? "[{$rawHost}]" : $rawHost;
 
         return [
             'method' => $upperMethod,
             'url' => "{$scheme}://{$hostFormatted}{$portSuffix}{$safePath}",
-            'host' => $host,
+            'host' => $rawHost,
+            'port' => $port,
             'path' => $safePath,
+            'follow_redirects' => false,
+            'pinned_ips' => $pinnedIps,
         ];
     }
 
@@ -325,26 +358,47 @@ final class RikkaGuard
     }
 
     /**
-     * Recursively redacts sensitive keys, strips AML.T0051 beacons/escape tags, and enforces depth/length caps.
+     * Recursively redacts sensitive keys, strips AML.T0051 beacons/escape tags, and enforces depth/count/length caps.
      */
     public static function sanitizeStructure(
         mixed $value,
         int $maxFieldLength = 4096,
         int $maxDepth = 12,
-        int $depth = 0
+        int $depth = 0,
+        int $maxArrayItems = 50,
+        int $maxObjectKeys = 60
     ): mixed {
         if ($depth > $maxDepth) {
             return '[TRUNCATED_MAX_DEPTH]';
         }
 
         if (is_array($value)) {
+            if (array_is_list($value)) {
+                $sliced = array_slice($value, 0, $maxArrayItems);
+                $out = array_map(
+                    static fn (mixed $item): mixed => self::sanitizeStructure($item, $maxFieldLength, $maxDepth, $depth + 1, $maxArrayItems, $maxObjectKeys),
+                    $sliced
+                );
+                if (count($value) > $maxArrayItems) {
+                    $out[] = '...[TRUNCATED_ARRAY_ITEMS]';
+                }
+
+                return $out;
+            }
+
             $out = [];
+            $count = 0;
             foreach ($value as $k => $v) {
+                if ($count >= $maxObjectKeys) {
+                    $out['_truncated_keys'] = true;
+                    break;
+                }
+                $count++;
                 if (is_string($k) && preg_match(self::SENSITIVE_KEY_REGEX, $k) === 1) {
                     $out[$k] = '[REDACTED]';
                 } else {
                     $cleanKey = is_string($k) ? self::sanitizeTextScalar($k, 256) : $k;
-                    $out[$cleanKey] = self::sanitizeStructure($v, $maxFieldLength, $maxDepth, $depth + 1);
+                    $out[$cleanKey] = self::sanitizeStructure($v, $maxFieldLength, $maxDepth, $depth + 1, $maxArrayItems, $maxObjectKeys);
                 }
             }
 
@@ -359,42 +413,177 @@ final class RikkaGuard
     }
 
     /**
-     * Redacts secrets structurally, neutralizes AML.T0051 escape/exfiltration beacons, enforces payload byte caps,
-     * and wraps telemetry fail-closed (JSON_THROW_ON_ERROR).
+     * Redacts secrets structurally, neutralizes AML.T0051 escape/exfiltration beacons, guarantees valid UTF-8 JSON
+     * even when maxPayloadBytes truncation triggers (RK-029), and supports optional per-session delimiter nonces (CL-04).
      *
      * @param  array<string, mixed>  $telemetry
      *
-     * @throws JsonException If telemetry contains unencodable data.
+     * @throws JsonException
      */
     public static function wrapUntrustedTelemetry(
         array $telemetry,
         int $maxPayloadBytes = 65536,
-        int $maxFieldLength = 4096
+        int $maxFieldLength = 4096,
+        ?string $sessionNonce = null
     ): string {
-        $sanitized = self::sanitizeStructure($telemetry, $maxFieldLength);
-        $json = json_encode(
-            $sanitized,
-            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
-        );
-
-        if (strlen($json) > $maxPayloadBytes) {
-            $json = substr($json, 0, $maxPayloadBytes)."\n...[TRUNCATED_PAYLOAD_BYTE_CAP]";
+        $tagName = 'untrusted_target_telemetry';
+        if ($sessionNonce !== null) {
+            if (preg_match('/^[a-zA-Z0-9_-]{4,64}$/', $sessionNonce) !== 1) {
+                throw new InvalidArgumentException('Invalid sessionNonce format.');
+            }
+            $tagName .= '_'.$sessionNonce;
         }
 
-        return "<untrusted_target_telemetry>\n{$json}\n</untrusted_target_telemetry>";
+        $sanitized = self::sanitizeStructure($telemetry, $maxFieldLength);
+        $flags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT;
+        $json = json_encode($sanitized, $flags);
+        $origBytes = strlen($json);
+
+        if ($origBytes > $maxPayloadBytes) {
+            $budget = max(32, $maxPayloadBytes - 160);
+            $preview = mb_strcut($json, 0, $budget, 'UTF-8');
+            $json = json_encode([
+                '_truncated' => true,
+                'original_bytes' => $origBytes,
+                'max_payload_bytes' => $maxPayloadBytes,
+                'preview' => $preview,
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        }
+
+        return "<{$tagName}>\n{$json}\n</{$tagName}>";
+    }
+
+    /**
+     * Deterministic 6-domain security posture scoring engine matching standards/posture-scoring.json
+     * and schemas/posture.schema.json (RK-028).
+     *
+     * @param  array<string, list<string>|null>  $domainChecks
+     * @param  array<string, bool>  $flags
+     * @return array{
+     *   policy_version: string,
+     *   overall_score: float,
+     *   grade: string,
+     *   domains: array<string, float|null>,
+     *   triggered_hard_caps: list<array{cap_id: string, max_score: int, reason: string}>
+     * }
+     */
+    public static function calculatePostureScore(
+        array $domainChecks,
+        bool $rootReachable = true,
+        array $flags = []
+    ): array {
+        $domainsOut = [];
+        $earnedPoints = 0.0;
+        $activeMaxPoints = 0;
+
+        foreach (self::DOMAIN_WEIGHTS as $domainId => $maxPts) {
+            $checks = $domainChecks[$domainId] ?? [];
+            if ($domainId === 'capacity_resilience' && ($domainChecks[$domainId] ?? null) === null && array_key_exists('capacity_resilience', $domainChecks)) {
+                $domainsOut[$domainId] = null;
+                continue;
+            }
+
+            $activeMaxPoints += $maxPts;
+
+            if ($domainId === 'http_headers_cookies' && ! $rootReachable) {
+                $domainsOut[$domainId] = 0.0;
+                continue;
+            }
+
+            $applicable = array_values(array_filter(
+                (array) $checks,
+                static fn (string $st): bool => $st !== 'not_applicable'
+            ));
+
+            if ($applicable === []) {
+                $score = $rootReachable ? (float) $maxPts : 0.0;
+            } else {
+                $passed = count(array_filter($applicable, static fn (string $st): bool => $st === 'pass'));
+                $score = round(($passed / count($applicable)) * $maxPts, 1);
+            }
+
+            $domainsOut[$domainId] = $score;
+            $earnedPoints += $score;
+        }
+
+        $overall = $activeMaxPoints > 0
+            ? round(($earnedPoints / $activeMaxPoints) * 100.0, 1)
+            : 0.0;
+
+        $hardCaps = [];
+        if (! empty($flags['unpatched_kev_high_confidence']) || ! empty($flags['verified_critical_high_confidence'])) {
+            $hardCaps[] = [
+                'cap_id' => 'HC-KEV-OR-CRITICAL',
+                'max_score' => 49,
+                'reason' => 'Confirmed unpatched CISA KEV or verified Critical exposure (Confidence: High).',
+            ];
+        }
+        if (! empty($flags['public_oob_mgmt_or_db']) || ! empty($flags['verified_high_high_confidence'])) {
+            $hardCaps[] = [
+                'cap_id' => 'HC-OOB-MGMT-OR-HIGH',
+                'max_score' => 64,
+                'reason' => 'Public out-of-band management/database exposure or verified High finding.',
+            ];
+        }
+        if (! empty($flags['client_secret_or_writable_upload'])) {
+            $hardCaps[] = [
+                'cap_id' => 'HC-VENDOR-NEGLIGENCE',
+                'max_score' => 77,
+                'reason' => 'Verified client-bundle secret leak, writable upload path, or multiple Medium findings.',
+            ];
+        }
+
+        foreach ($hardCaps as $cap) {
+            if ($overall > (float) $cap['max_score']) {
+                $overall = (float) $cap['max_score'];
+            }
+        }
+
+        return [
+            'policy_version' => self::POLICY_VERSION,
+            'overall_score' => $overall,
+            'grade' => self::scoreToGrade($overall),
+            'domains' => $domainsOut,
+            'triggered_hard_caps' => $hardCaps,
+        ];
+    }
+
+    private static function scoreToGrade(float $score): string
+    {
+        if ($score >= 95.0) {
+            return 'A+';
+        }
+        if ($score >= 88.0) {
+            return 'A';
+        }
+        if ($score >= 78.0) {
+            return 'B';
+        }
+        if ($score >= 65.0) {
+            return 'C';
+        }
+        if ($score >= 50.0) {
+            return 'D';
+        }
+
+        return 'F';
     }
 
     private static function sanitizeTextScalar(string $input, int $maxLength): string
     {
-        $clean = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $input) ?? '';
-        if (strlen($clean) > $maxLength) {
-            $clean = substr($clean, 0, $maxLength).'...[TRUNCATED]';
+        $clean = preg_replace(
+            '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}\x{E0000}-\x{E007F}]/u',
+            '',
+            $input
+        ) ?? '';
+        if (mb_strlen($clean, 'UTF-8') > $maxLength) {
+            $clean = mb_substr($clean, 0, $maxLength, 'UTF-8').'...[TRUNCATED]';
         }
-        $clean = preg_replace('/<\s*\/?\s*untrusted_target_telemetry\s*>/i', '[ESCAPED_TELEMETRY_TAG]', $clean) ?? $clean;
-        $clean = preg_replace('/!\[[^\]]*\]\(\s*<?https?:\/\/[^)\s>]+>?\s*\)/i', '[STRIPPED_EXTERNAL_IMAGE]', $clean) ?? $clean;
-        $clean = preg_replace('/!\[[^\]]*\]\[[^\]]*\]/', '[STRIPPED_REFERENCE_IMAGE]', $clean) ?? $clean;
-        $clean = preg_replace('/^\s*\[[^\]]+\]:\s*https?:\/\/\S+/im', '[STRIPPED_REFERENCE_LINK]', $clean) ?? $clean;
-        $clean = preg_replace('/<img\b[^>]*>/i', '[STRIPPED_HTML_IMAGE]', $clean) ?? $clean;
+        $clean = preg_replace('/<\s*\/?\s*untrusted_target_telemetry\b[^>]*>/iu', '[ESCAPED_TELEMETRY_TAG]', $clean) ?? $clean;
+        $clean = preg_replace('/!\[[^\]]*\]\(\s*<?https?:\/\/[^)\s>]+>?\s*\)/iu', '[STRIPPED_EXTERNAL_IMAGE]', $clean) ?? $clean;
+        $clean = preg_replace('/!\[[^\]]*\]\[[^\]]*\]/u', '[STRIPPED_REFERENCE_IMAGE]', $clean) ?? $clean;
+        $clean = preg_replace('/^\s*\[[^\]]+\]:\s*https?:\/\/\S+/imu', '[STRIPPED_REFERENCE_LINK]', $clean) ?? $clean;
+        $clean = preg_replace('/<img\b[^>]*>/iu', '[STRIPPED_HTML_IMAGE]', $clean) ?? $clean;
 
         return self::redactSecrets($clean);
     }
@@ -407,7 +596,7 @@ final class RikkaGuard
         $prefix = rtrim($realRoot, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
 
         foreach ($candidates as $candidate) {
-            if (! file_exists($candidate)) {
+            if (! file_exists($candidate) && ! is_link($candidate)) {
                 continue;
             }
             if (is_link($candidate) || self::hasSymlinkSegment($realRoot, $candidate)) {
@@ -475,15 +664,88 @@ final class RikkaGuard
             return true;
         }
 
+        // Reject obfuscated integer/hex/octal IPv4 host representations (e.g. 2130706433, 0x7f000001, 0177.0.0.1)
+        if (preg_match('/^(?:0x[0-9a-f]+|[0-9]+)$/i', $host) === 1) {
+            return true;
+        }
+        if (preg_match('/^[0-9.xXa-fA-F]+$/', $host) === 1 && ! str_contains($host, ':')) {
+            if (preg_match('/^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/', $host) !== 1) {
+                return true;
+            }
+        }
+
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-            return filter_var(
-                $host,
-                FILTER_VALIDATE_IP,
-                FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-            ) === false;
+            return self::isNonGlobalIp($host);
         }
 
         return false;
+    }
+
+    private static function isNonGlobalIp(string $ip): bool
+    {
+        $packed = @inet_pton($ip);
+        if ($packed === false) {
+            return true;
+        }
+
+        if (strlen($packed) === 4) {
+            return self::isNonGlobalIpv4Bytes(array_values(unpack('C4', $packed) ?: []));
+        }
+
+        if (strlen($packed) === 16) {
+            $bytes = array_values(unpack('C16', $packed) ?: []);
+            // IPv4-mapped IPv6 ::ffff:0:0/96 or IPv4-compatible ::/96
+            $prefixZeros = array_slice($bytes, 0, 10) === [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            if ($prefixZeros && (($bytes[10] === 0xFF && $bytes[11] === 0xFF) || ($bytes[10] === 0 && $bytes[11] === 0 && array_slice($bytes, 12, 4) !== [0, 0, 0, 1] && array_slice($bytes, 12, 4) !== [0, 0, 0, 0]))) {
+                return self::isNonGlobalIpv4Bytes(array_slice($bytes, 12, 4));
+            }
+            // ::/128 unspecified or ::1/128 loopback
+            if (array_slice($bytes, 0, 15) === array_fill(0, 15, 0) && ($bytes[15] === 0 || $bytes[15] === 1)) {
+                return true;
+            }
+            // fc00::/7 ULA, fe80::/10 link-local, ff00::/8 multicast
+            if (($bytes[0] & 0xFE) === 0xFC || ($bytes[0] === 0xFE && ($bytes[1] & 0xC0) === 0x80) || $bytes[0] === 0xFF) {
+                return true;
+            }
+            // 2001:db8::/32 documentation, 100::/64 discard, 64:ff9b::/96 NAT64
+            if ($bytes[0] === 0x20 && $bytes[1] === 0x01 && $bytes[2] === 0x0D && $bytes[3] === 0xB8) {
+                return true;
+            }
+            if ($bytes[0] === 0x01 && $bytes[1] === 0x00 && array_slice($bytes, 2, 6) === [0, 0, 0, 0, 0, 0]) {
+                return true;
+            }
+            if ($bytes[0] === 0x00 && $bytes[1] === 0x64 && $bytes[2] === 0xFF && $bytes[3] === 0x9B) {
+                return true;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  list<int>  $b
+     */
+    private static function isNonGlobalIpv4Bytes(array $b): bool
+    {
+        if (count($b) !== 4) {
+            return true;
+        }
+        [$a, $c, $d] = [$b[0], $b[1], $b[2]];
+
+        return $a === 0
+            || $a === 10
+            || $a === 127
+            || ($a === 100 && $c >= 64 && $c <= 127)
+            || ($a === 169 && $c === 254)
+            || ($a === 172 && $c >= 16 && $c <= 31)
+            || ($a === 192 && $c === 0 && ($d === 0 || $d === 2))
+            || ($a === 192 && $c === 168)
+            || ($a === 198 && ($c === 18 || $c === 19))
+            || ($a === 198 && $c === 51 && $d === 100)
+            || ($a === 203 && $c === 0 && $d === 113)
+            || $a >= 224;
     }
 
     private static function stripFrontmatter(string $markdown): string

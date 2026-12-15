@@ -2,16 +2,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ubenwisnu/rikka/schemas/posture.schema.json",
   "title": "Rikka Weighted 6-Domain Security Posture Score",
-  "description": "Formal schema for the 0-100 weighted 6-domain security posture evaluation and transparent Hard-Cap rules defined in standards/posture-scoring.json.",
+  "description": "Formal schema for the 0-100 deterministic weighted 6-domain security posture calculator and Hard-Cap rules defined in standards/posture-scoring.json.",
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "policy_version",
     "overall_score",
     "grade",
     "domains",
     "triggered_hard_caps"
   ],
   "properties": {
+    "policy_version": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32
+    },
     "overall_score": {
       "type": "number",
       "minimum": 0,

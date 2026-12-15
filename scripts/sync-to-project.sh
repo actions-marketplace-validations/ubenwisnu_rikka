@@ -6,12 +6,13 @@
 # memorys) from this repository into a target workspace across `.agents/`
 # (and `.claude/`, `.cursor/`, `.gemini/` when present or requested).
 #
-# Security & Hygiene Features:
+# Security & Hygiene Features (v1.2.1):
 #   - Strict namespace validation (`^[a-zA-Z0-9_-]+$`) against path traversal
-#   - Rejects symlinked target roots, intermediate directories, and files
+#   - Full ancestor-chain symlink inspection (`assert_no_symlink_chain`) from
+#     TARGET_ROOT down to every intermediate subdirectory and target file
 #   - Supports `--dry-run` to preview changes without modifying disk
 #   - Validates `.rikka-manifest` entries strictly against namespace containment
-#     before removing stale files (prevents malicious manifest traversal)
+#     and canonical root prefix before removing stale files
 #
 # Usage:
 #   ./scripts/sync-to-project.sh /path/to/target-project [--all-dirs] [--namespace=rikka] [--dry-run]
@@ -76,6 +77,49 @@ fi
 
 TARGET_ROOT="$(cd "${TARGET_ROOT}" && pwd -P)"
 
+# Verify every existing path segment from base_root down to target_path is a non-symlink inside base_root
+assert_no_symlink_chain() {
+    local base_root="$1"
+    local target_path="$2"
+
+    case "${target_path}" in
+        "${base_root}"/*) ;;
+        *)
+            echo "Error: Path escapes target root (${target_path}); aborting." >&2
+            exit 1
+            ;;
+    esac
+
+    local rel="${target_path#${base_root}/}"
+    local cursor="${base_root}"
+    local IFS='/'
+    read -r -a parts <<< "${rel}"
+    for part in "${parts[@]}"; do
+        [[ -z "${part}" ]] && continue
+        if [[ "${part}" == "." || "${part}" == ".." ]]; then
+            echo "Error: Dot-segment detected in path (${target_path}); aborting." >&2
+            exit 1
+        fi
+        cursor="${cursor}/${part}"
+        if [[ -L "${cursor}" ]]; then
+            echo "Error: Ancestor or target symlink detected (${cursor}); aborting." >&2
+            exit 1
+        fi
+    done
+
+    if [[ -d "${cursor}" ]]; then
+        local resolved_dir
+        resolved_dir="$(cd "${cursor}" && pwd -P)"
+        case "${resolved_dir}/" in
+            "${base_root}/"*) ;;
+            *)
+                echo "Error: Canonical directory escapes target root (${resolved_dir}); aborting." >&2
+                exit 1
+                ;;
+        esac
+    fi
+}
+
 AGENT_ROOTS=(".agents")
 for candidate in ".claude" ".cursor" ".gemini"; do
     if [[ -d "${TARGET_ROOT}/${candidate}" || "${SYNC_ALL}" == "true" ]]; then
@@ -90,10 +134,12 @@ copy_regular_file() {
     local src="$1"
     local dst="$2"
 
-    if [[ -L "${src}" || -L "${dst}" ]]; then
-        echo "Error: Symlink detected during sync (${src} -> ${dst}); aborting." >&2
+    if [[ -L "${src}" ]]; then
+        echo "Error: Source symlink detected (${src}); aborting." >&2
         exit 1
     fi
+
+    assert_no_symlink_chain "${TARGET_ROOT}" "${dst}"
 
     if [[ "${DRY_RUN}" == "true" ]]; then
         echo "[DRY-RUN] copy ${src#${REPO_ROOT}/} -> ${dst#${TARGET_ROOT}/}"
@@ -103,10 +149,8 @@ copy_regular_file() {
     local dst_dir
     dst_dir="$(dirname "${dst}")"
     mkdir -p "${dst_dir}"
-    if [[ -L "${dst_dir}" ]]; then
-        echo "Error: Destination directory is a symlink (${dst_dir}); aborting." >&2
-        exit 1
-    fi
+    assert_no_symlink_chain "${TARGET_ROOT}" "${dst_dir}"
+    assert_no_symlink_chain "${TARGET_ROOT}" "${dst}"
 
     local tmp_dst="${dst}.rikka-tmp.$$"
     cp "${src}" "${tmp_dst}"
@@ -115,7 +159,6 @@ copy_regular_file() {
 
 is_safe_manifest_entry() {
     local entry="$1"
-    # Reject empty, leading slash, dot-segments, double slashes, or backslashes
     if [[ -z "${entry}" || "${entry}" == /* || "${entry}" == *..* || "${entry}" == *//* || "${entry}" == *\\* ]]; then
         return 1
     fi
@@ -127,20 +170,14 @@ is_safe_manifest_entry() {
 
 for root_dir in "${AGENT_ROOTS[@]}"; do
     root_path="${TARGET_ROOT}/${root_dir}"
-    if [[ -L "${root_path}" ]]; then
-        echo "Error: Agent directory is a symlink (${root_path}); aborting." >&2
-        exit 1
-    fi
+    assert_no_symlink_chain "${TARGET_ROOT}" "${root_path}"
 
     manifest_file="${root_path}/skills/${NAMESPACE}/.rikka-manifest"
     declare -a new_manifest=()
 
     for layer in "${LAYERS[@]}"; do
         dest_base="${root_path}/${layer}/${NAMESPACE}"
-        if [[ -L "${dest_base}" ]]; then
-            echo "Error: Destination directory is a symlink (${dest_base}); aborting." >&2
-            exit 1
-        fi
+        assert_no_symlink_chain "${TARGET_ROOT}" "${dest_base}"
 
         while IFS= read -r -d '' src_file; do
             rel="${src_file#${REPO_ROOT}/${layer}/}"
@@ -154,8 +191,8 @@ for root_dir in "${AGENT_ROOTS[@]}"; do
     copy_regular_file "${REPO_ROOT}/SKILL.md" "${orchestrator_dst}"
     new_manifest+=("skills/${NAMESPACE}/SKILL.md")
 
-    # Safely remove stale files tracked in previous .rikka-manifest strictly inside root_path/<layer>/<namespace>/
     if [[ -f "${manifest_file}" && ! -L "${manifest_file}" ]]; then
+        assert_no_symlink_chain "${TARGET_ROOT}" "${manifest_file}"
         real_agent_root=""
         if [[ -d "${root_path}" ]]; then
             real_agent_root="$(cd "${root_path}" && pwd -P)"
@@ -180,8 +217,9 @@ for root_dir in "${AGENT_ROOTS[@]}"; do
 
             if [[ "${keep}" == "false" && -n "${real_agent_root}" ]]; then
                 stale_path="${real_agent_root}/${old_rel}"
+                assert_no_symlink_chain "${TARGET_ROOT}" "${stale_path}"
                 stale_parent="$(dirname "${stale_path}")"
-                if [[ -d "${stale_parent}" && ! -L "${stale_parent}" && -f "${stale_path}" && ! -L "${stale_path}" ]]; then
+                if [[ -d "${stale_parent}" && -f "${stale_path}" && ! -L "${stale_path}" ]]; then
                     real_stale_parent="$(cd "${stale_parent}" && pwd -P)"
                     case "${real_stale_parent}/" in
                         "${real_agent_root}/"*)
@@ -201,6 +239,7 @@ for root_dir in "${AGENT_ROOTS[@]}"; do
     fi
 
     if [[ "${DRY_RUN}" == "false" ]]; then
+        assert_no_symlink_chain "${TARGET_ROOT}" "${manifest_file}"
         mkdir -p "$(dirname "${manifest_file}")"
         printf "%s\n" "${new_manifest[@]}" > "${manifest_file}"
         echo "[OK] Synced 6-layer ${NAMESPACE} (${#new_manifest[@]} files) -> ${root_path}/*/${NAMESPACE}/"

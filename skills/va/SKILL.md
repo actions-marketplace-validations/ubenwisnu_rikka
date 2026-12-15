@@ -6,7 +6,7 @@ description: >
   OS-distro backport confidence grading, client-side supply-chain hygiene, RPKI, and Post-Quantum TLS.
 layer: skill
 agent: va
-version: 1.2.0
+version: 1.2.1
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-15
@@ -14,7 +14,7 @@ last_updated: 2026-12-15
 
 # SKILL — Vulnerability Assessment Specialist (`va`)
 
-> Stack-aware progressive disclosure playbooks, Challenger refutation criteria, primary-source threat-intelligence rules, and modern threat-surface checks aligned with `OWASP ASVS v4.0`, `CVSS v3.1`, `CWE`, `ISO/IEC 27001:2022`, `NIST CSF 2.0`, and JSON Schemas (`schemas/assess.schema.json`, `schemas/challenge.schema.json`, `schemas/finding.schema.json`).
+> Stack-aware progressive disclosure playbooks, Challenger refutation criteria, primary-source threat-intelligence rules, and modern threat-surface checks aligned with `OWASP ASVS v4.0.3 / v5.0`, `CVSS v3.1 & v4.0`, `FIRST EPSS`, `CWE`, `ISO/IEC 27001:2022`, `NIST CSF 2.0`, and JSON Schemas (`schemas/scope.schema.json`, `schemas/assess.schema.json`, `schemas/challenge.schema.json`, `schemas/finding.schema.json`).
 >
 > **6-Layer Cognitive Assembly**: When activated standalone in an editor or via a host runner, always load sibling layers in order: `souls/va/SOUL.md` → `rules/va/RULES.md` → `skills/va/SKILL.md` → `styles/va/STYLE.md` → `workflows/va/WORKFLOW.md` → `memorys/va/MEMORY.md` + `memorys/attack-taxonomy/MEMORY.md` (or `.agents/{layer}/rikka/va/...` when synced).
 
@@ -41,7 +41,7 @@ Before confirming any candidate finding, challenge it with three refutation ques
 
 ## Playbook 3 — Live Primary-Source CISA KEV, NIST NVD v2.0 & EOL Correlation
 
-- **Mandatory Live Primary-Source Verification**: Every version-based vulnerability finding (`PHP`, `Nginx`, `Apache`, `OpenSSH`, `jQuery`, `Bootstrap`, `WordPress`, `MariaDB`, `MySQL`, `Exim`, `Redis`) must correlate against live or timestamp-cached **CISA Known Exploited Vulnerabilities (KEV)**, **NIST NVD REST API v2.0**, or **Google OSV.dev / Trivy SBOM** feeds. Never invent CVE IDs, and cite the primary feed verification date whenever provided in telemetry.
+- **Mandatory Live Primary-Source Verification**: Every version-based vulnerability finding (`PHP`, `Nginx`, `Apache`, `OpenSSH`, `jQuery`, `Bootstrap`, `WordPress`, `MariaDB`, `MySQL`, `Exim`, `Redis`) must correlate against live or timestamp-cached **CISA Known Exploited Vulnerabilities (KEV)**, **NIST NVD REST API v2.0**, **FIRST EPSS**, or **Google OSV.dev / Trivy SBOM** feeds (running companion templates with non-intrusive flags such as `nuclei -etags dos,intrusive,fuzz -rl 25`). Never invent CVE IDs, and cite the primary feed verification date whenever provided in telemetry.
 - **Dated Reference Examples (Snapshot 2026-12 — Always Re-Verify Against Live Feeds)**:
   - `CVE-2026-109618` (CVSS v3.1 `9.8`, CISA KEV) & `CVE-2026-109619` (CVSS v3.1 `8.1`, CISA KEV): PHP core OOM state-corruption & global request UAF (`php2shell` class) affecting PHP `< 8.2.35`, `< 8.3.36`, `< 8.4.27`, `< 8.5.12` (fixed in `8.2.35`, `8.3.36`, `8.4.27`, `8.5.12`).
   - `CVE-2026-129289` (`GHSA-qc49-hpvq-g2w6`, NIST NVD): PHP-FPM FastCGI unread request-body smuggling affecting PHP `< 8.2.36`, `< 8.3.37`, `< 8.4.28`, `< 8.5.13` (fixed in `8.2.36`, `8.3.37`, `8.4.28`, `8.5.13`).
