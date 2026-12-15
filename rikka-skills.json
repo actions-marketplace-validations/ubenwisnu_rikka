@@ -1,0 +1,240 @@
+{
+  "schema_version": "1.0.0",
+  "name": "rikka",
+  "display_name": "Rikka — 6-Layer Cognitive Security Audit Testing Framework",
+  "version": "1.2.3",
+  "license": "MIT",
+  "author": "Uben Wisnu",
+  "repository": "https://github.com/ubenwisnu/rikka",
+  "posture": "defensive-non-destructive",
+  "last_updated": "2026-12-15",
+  "orchestrator": {
+    "id": "rikka",
+    "path": "SKILL.md",
+    "mindmap": "MINDMAP.md",
+    "layers": [
+      "souls",
+      "rules",
+      "skills",
+      "styles",
+      "workflows",
+      "memorys"
+    ],
+    "shared_memory": "memorys/attack-taxonomy/MEMORY.md"
+  },
+  "agents": [
+    {
+      "id": "stress",
+      "name": "rikka-stress",
+      "title": "Stress & Capacity Testing Specialist",
+      "engagement_modes": ["black_box", "grey_box", "white_box"],
+      "domains": ["stress-capacity", "performance", "active-defense-telemetry"],
+      "files": {
+        "soul": "souls/stress/SOUL.md",
+        "rules": "rules/stress/RULES.md",
+        "skill": "skills/stress/SKILL.md",
+        "style": "styles/stress/STYLE.md",
+        "workflow": "workflows/stress/WORKFLOW.md",
+        "memory": "memorys/stress/MEMORY.md"
+      },
+      "schemas": [
+        "schemas/scope.schema.json",
+        "schemas/stress-report.schema.json"
+      ]
+    },
+    {
+      "id": "va",
+      "name": "rikka-va",
+      "title": "Vulnerability Assessment Specialist",
+      "engagement_modes": ["black_box", "grey_box", "white_box"],
+      "domains": [
+        "web-security",
+        "api-security",
+        "auth-sso",
+        "supply-chain-sbom",
+        "infrastructure-tls-dns",
+        "threat-intelligence"
+      ],
+      "controls": [
+        "WSTG-CONF-04",
+        "WSTG-CONF-05",
+        "WSTG-CONF-06",
+        "WSTG-CONF-09",
+        "WSTG-ATHN-06",
+        "WSTG-ATHZ-04",
+        "WSTG-SESS-02",
+        "WSTG-SESS-03",
+        "WSTG-SESS-06",
+        "WSTG-INPV-19",
+        "WSTG-ERRH-01",
+        "WSTG-ERRH-02",
+        "WSTG-CRYP-01",
+        "WSTG-CLNT-04",
+        "WSTG-CLNT-07",
+        "WSTG-APIT-01",
+        "RIKKA-IDN-01",
+        "RIKKA-NET-01",
+        "RIKKA-CLNT-01",
+        "RIKKA-CRYP-01",
+        "RIKKA-API-01",
+        "RIKKA-AUTH-01",
+        "RIKKA-SUP-01"
+      ],
+      "files": {
+        "soul": "souls/va/SOUL.md",
+        "rules": "rules/va/RULES.md",
+        "skill": "skills/va/SKILL.md",
+        "style": "styles/va/STYLE.md",
+        "workflow": "workflows/va/WORKFLOW.md",
+        "memory": "memorys/va/MEMORY.md"
+      },
+      "schemas": [
+        "schemas/scope.schema.json",
+        "schemas/assess.schema.json",
+        "schemas/challenge.schema.json",
+        "schemas/finding.schema.json",
+        "schemas/posture.schema.json"
+      ]
+    },
+    {
+      "id": "pentest",
+      "name": "rikka-pentest",
+      "title": "Authorized Safe Penetration Testing Specialist",
+      "engagement_modes": ["black_box", "grey_box", "white_box"],
+      "domains": [
+        "web-security",
+        "api-security",
+        "auth-sso",
+        "access-control",
+        "supply-chain-sbom",
+        "waf-telemetry"
+      ],
+      "controls": [
+        "WSTG-CONF-04",
+        "WSTG-CONF-05",
+        "WSTG-CONF-06",
+        "WSTG-CONF-09",
+        "WSTG-ATHN-03",
+        "WSTG-ATHN-06",
+        "WSTG-ATHZ-01",
+        "WSTG-ATHZ-02",
+        "WSTG-ATHZ-04",
+        "WSTG-SESS-02",
+        "WSTG-SESS-03",
+        "WSTG-SESS-05",
+        "WSTG-SESS-06",
+        "WSTG-SESS-07",
+        "WSTG-INPV-01",
+        "WSTG-INPV-05",
+        "WSTG-INPV-17",
+        "WSTG-INPV-18",
+        "WSTG-INPV-19",
+        "WSTG-ERRH-01",
+        "WSTG-ERRH-02",
+        "WSTG-CRYP-01",
+        "WSTG-CLNT-04",
+        "WSTG-APIT-01",
+        "RIKKA-IDN-01",
+        "RIKKA-DNS-01",
+        "RIKKA-NET-01",
+        "RIKKA-CLNT-01",
+        "RIKKA-CRYP-01",
+        "RIKKA-API-01",
+        "RIKKA-AUTH-01",
+        "RIKKA-SUP-01"
+      ],
+      "files": {
+        "soul": "souls/pentest/SOUL.md",
+        "rules": "rules/pentest/RULES.md",
+        "skill": "skills/pentest/SKILL.md",
+        "style": "styles/pentest/STYLE.md",
+        "workflow": "workflows/pentest/WORKFLOW.md",
+        "memory": "memorys/pentest/MEMORY.md"
+      },
+      "schemas": [
+        "schemas/scope.schema.json",
+        "schemas/assess.schema.json",
+        "schemas/challenge.schema.json",
+        "schemas/finding.schema.json",
+        "schemas/posture.schema.json"
+      ]
+    },
+    {
+      "id": "analyst",
+      "name": "rikka-analyst",
+      "title": "Executive & Compliance Governance Analyst",
+      "engagement_modes": ["black_box", "grey_box", "white_box"],
+      "domains": ["governance-compliance", "executive-reporting", "risk-prioritization"],
+      "files": {
+        "soul": "souls/analyst/SOUL.md",
+        "rules": "rules/analyst/RULES.md",
+        "skill": "skills/analyst/SKILL.md",
+        "style": "styles/analyst/STYLE.md",
+        "workflow": "workflows/analyst/WORKFLOW.md",
+        "memory": "memorys/analyst/MEMORY.md"
+      },
+      "schemas": [
+        "schemas/posture.schema.json",
+        "schemas/analyst-report.schema.json"
+      ]
+    }
+  ],
+  "defensive_domains": {
+    "web-security": {
+      "description": "Read-only web configuration, headers, Dual-Canary Anti-Soft-200 artifact verification, and benign input canaries",
+      "non_destructive": true
+    },
+    "api-security": {
+      "description": "OWASP API Security Top 10:2023 read-only posture: schema/introspection, BOPLA, rate-limit, CORS, and paired read-only BOLA/BFLA checks",
+      "control": "RIKKA-API-01",
+      "non_destructive": true
+    },
+    "auth-sso": {
+      "description": "OAuth 2.1/OIDC PKCE S256, redirect_uri exact match, JWT header/expiry hygiene, cookie flags, session rotation, and logout invalidation",
+      "control": "RIKKA-AUTH-01",
+      "non_destructive": true
+    },
+    "supply-chain-sbom": {
+      "description": "CycloneDX/SPDX lockfile SCA (Trivy/OSV), CISA KEV & EPSS correlation, EOL lifecycle, SRI, source-map, secret redaction, and CI/CD workflow pinning",
+      "control": "RIKKA-SUP-01",
+      "non_destructive": true
+    },
+    "infrastructure-tls-dns": {
+      "description": "Perimeter port isolation, DNS AXFR refusal, TLS 1.2/1.3 AEAD, BGP RPKI ROA, and Post-Quantum TLS 1.3 ML-KEM readiness",
+      "controls": ["RIKKA-NET-01", "RIKKA-DNS-01", "RIKKA-CRYP-01"],
+      "non_destructive": true
+    },
+    "stress-capacity": {
+      "description": "Non-destructive k6 load/stress/spike/soak profiling, Little's Law saturation modeling, and active-defense 429/403/401 telemetry",
+      "non_destructive": true
+    }
+  },
+  "standards": [
+    "standards/owasp-wstg-v42.json",
+    "standards/posture-scoring.json",
+    "standards/mutating-tokens.json",
+    "standards/non-global-ip-ranges.json",
+    "standards/ip-request-test-vectors.json",
+    "standards/posture-test-vectors.json",
+    "standards/scope-test-vectors.json"
+  ],
+  "schemas": [
+    "schemas/scope.schema.json",
+    "schemas/assess.schema.json",
+    "schemas/challenge.schema.json",
+    "schemas/finding.schema.json",
+    "schemas/posture.schema.json",
+    "schemas/stress-report.schema.json",
+    "schemas/analyst-report.schema.json"
+  ],
+  "reference_guards": [
+    "examples/rikka_guard.py",
+    "examples/RikkaGuard.php",
+    "examples/rikkaGuard.ts"
+  ],
+  "tooling": {
+    "sync_script": "scripts/sync-to-project.sh",
+    "validate_script": "scripts/validate.sh",
+    "test_suite": "tests/run-tests.py"
+  }
+}

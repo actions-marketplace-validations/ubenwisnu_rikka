@@ -1,6 +1,6 @@
 # End-to-End Anonymized Assessment Walkthrough (`ASM-DEMO-2026-01`)
 
-This illustrative walkthrough demonstrates a complete, vendor-neutral, non-destructive security assessment flow across **Rikka v1.2.2**—from machine-readable authorization (`scope.schema.json`), collector-side secret redaction, and Mode 1 (`assess`) planning to Mode 2 (`challenge`) refutation, canonical `finding` provenance backed by the real synthetic fixture [`examples/fixtures/app.js.map.sample`](fixtures/app.js.map.sample), deterministic 6-domain `posture` calculation, and Mode 3 (`analyst`) executive synthesis.
+This illustrative walkthrough demonstrates a complete, vendor-neutral, non-destructive security assessment flow across **Rikka v1.2.3**—from machine-readable authorization (`scope.schema.json`), collector-side secret redaction, and Mode 1 (`assess`) planning to Mode 2 (`challenge`) refutation, canonical `finding` provenance backed by the real synthetic fixture [`examples/fixtures/app.js.map.sample`](fixtures/app.js.map.sample), deterministic 6-domain `posture` calculation, and Mode 3 (`analyst`) executive synthesis.
 
 > Every JSON payload and SHA-256 artifact hash in this document is automatically verified against `schemas/*.schema.json` and `examples/fixtures/app.js.map.sample` by `tests/run-tests.py`.
 
@@ -156,11 +156,11 @@ After `RikkaGuard::validateReadOnlyRequest()` executes bounded `GET` probes (`fo
 
 ## 5. Deterministic 6-Domain Security Posture Score (`schemas/posture.schema.json`)
 
-Computed deterministically by `RikkaGuard::calculatePostureScore()` (`policy_version: "1.2.2"`):
+Computed deterministically by `RikkaGuard::calculatePostureScore()` (`policy_version: "1.2.3"`):
 
 ```json
 {
-  "policy_version": "1.2.2",
+  "policy_version": "1.2.3",
   "overall_score": 84.0,
   "grade": "B",
   "coverage": 1.0,
@@ -184,7 +184,7 @@ Computed deterministically by `RikkaGuard::calculatePostureScore()` (`policy_ver
 
 ```json
 {
-  "executive_summary": "Staging target TARGET-PORTAL-STG achieved an overall posture score of 84/100 (Grade B, policy v1.2.2), demonstrating active TLS 1.3 encryption, working CSRF/rate-limit defenses, and clean /.env isolation, while exposing a downloadable frontend SourceMap (F-001) that must be closed prior to production release.\n\nExternal network assessment cannot observe internal OS package patch levels (F-002, Confidence: Medium) or host-level EDR/IAM controls; a quick white-box dpkg/SBOM check is recommended alongside the Staging release gate.",
+  "executive_summary": "Staging target TARGET-PORTAL-STG achieved an overall posture score of 84/100 (Grade B, policy v1.2.3), demonstrating active TLS 1.3 encryption, working CSRF/rate-limit defenses, and clean /.env isolation, while exposing a downloadable frontend SourceMap (F-001) that must be closed prior to production release.\n\nExternal network assessment cannot observe internal OS package patch levels (F-002, Confidence: Medium) or host-level EDR/IAM controls; a quick white-box dpkg/SBOM check is recommended alongside the Staging release gate.",
   "pillar_insights": {
     "stress": "Under k6 load up to 50 concurrent VUs with abortOnFail kill-switches armed, TARGET-PORTAL-STG maintained p95 latency at 310.4 ms with 0% HTTP 5xx errors; HTTP 429 responses on /auth/login confirmed active throttling.",
     "va": "Verified Medium finding F-001 (/build/assets/app.js.map exposed, CWE-540, RIKKA-CLNT-01, SHA-256 verified); Ubuntu OpenSSH banner F-002 graded Confidence: Medium pending OS backport verification.",

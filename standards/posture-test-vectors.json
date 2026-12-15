@@ -1,6 +1,6 @@
 {
   "standard": "Rikka Deterministic 6-Domain Posture Calculator Test Vectors",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "vectors": [
     {
       "id": "POS-01-HARDENED-ALL-PASS",

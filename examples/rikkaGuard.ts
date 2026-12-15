@@ -1,5 +1,5 @@
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.2.2) — TypeScript / Node.js.
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.2.3) — TypeScript / Node.js.
  */
 
 import { lookup } from "node:dns/promises";
@@ -8,7 +8,7 @@ import { isIP } from "node:net";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const POLICY_VERSION = "1.2.2";
+export const POLICY_VERSION = "1.2.3";
 
 export type AgentKey = "stress" | "va" | "pentest" | "analyst";
 export type SafeHttpMethod = "GET" | "HEAD" | "OPTIONS";

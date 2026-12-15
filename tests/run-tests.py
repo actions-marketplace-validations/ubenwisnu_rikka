@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive regression, Draft 2020-12 schema, 3-language test-vector parity & security suite for Rikka (v1.2.2)."""
+"""Comprehensive regression, Draft 2020-12 schema, 3-language test-vector parity & security suite for Rikka (v1.2.3)."""
 
 from __future__ import annotations
 
@@ -128,7 +128,7 @@ def validate_draft202012_instance(schema: dict[str, Any], instance: Any, root_sc
 class RikkaRepositoryTestSuite(unittest.TestCase):
     """Verifies cognitive layers, standards registries, 7 schemas, 3-language guards/calculators, CI, and sync security."""
 
-    def test_01_all_26_cognitive_files_have_uniform_v122_frontmatter(self) -> None:
+    def test_01_all_26_cognitive_files_have_uniform_v123_frontmatter(self) -> None:
         cognitive_files = [REPO_ROOT / "SKILL.md"]
         for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
             cognitive_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
@@ -156,7 +156,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
             self.assertIn(fields["layer"], valid_layers, f"Invalid layer in {md_path}")
             self.assertIn(fields["agent"], valid_agents, f"Invalid agent in {md_path}")
-            self.assertEqual(fields["version"], "1.2.2", f"Version mismatch in {md_path}")
+            self.assertEqual(fields["version"], "1.2.3", f"Version mismatch in {md_path}")
 
     def test_02_wstg_registry_and_posture_scoring_standards_are_consistent(self) -> None:
         registry = json.loads((REPO_ROOT / "standards" / "owasp-wstg-v42.json").read_text(encoding="utf-8"))
@@ -199,7 +199,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             schemas[name] = schema
 
         plugin = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin["version"], "1.2.2")
+        self.assertEqual(plugin["version"], "1.2.3")
 
         # RK-031: Verify real SHA-256 of examples/fixtures/app.js.map.sample (not empty-string hash!)
         fixture_bytes = (REPO_ROOT / "examples" / "fixtures" / "app.js.map.sample").read_bytes()
@@ -651,6 +651,46 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         self.assertIn("permissions:\n  contents: read", workflow)
         for u in re.findall(r"uses:\s*([^\s#]+)", workflow):
             self.assertRegex(u, r"^[^@]+@[0-9a-f]{40}$")
+
+    def test_16_skill_manifest_and_mindmap_integrity(self) -> None:
+        manifest_path = REPO_ROOT / "rikka-skills.json"
+        mindmap_path = REPO_ROOT / "MINDMAP.md"
+        self.assertTrue(manifest_path.is_file(), "Missing rikka-skills.json")
+        self.assertTrue(mindmap_path.is_file(), "Missing MINDMAP.md")
+
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("posture"), "defensive-non-destructive")
+        self.assertEqual(manifest.get("license"), "MIT")
+
+        registry = json.loads((REPO_ROOT / "standards" / "owasp-wstg-v42.json").read_text(encoding="utf-8"))
+        valid_controls = set(registry["controls"].keys()) | set(registry["rikka_extension_controls"].keys())
+
+        # Verify orchestrator, shared memory, standards, schemas, guards, tooling paths exist
+        paths_to_check: list[str] = [
+            manifest["orchestrator"]["path"],
+            manifest["orchestrator"]["mindmap"],
+            manifest["orchestrator"]["shared_memory"],
+            *manifest["standards"],
+            *manifest["schemas"],
+            *manifest["reference_guards"],
+            *manifest["tooling"].values(),
+        ]
+        for agent in manifest["agents"]:
+            paths_to_check.extend(agent["files"].values())
+            paths_to_check.extend(agent["schemas"])
+            for ctrl in agent.get("controls", []):
+                self.assertIn(ctrl, valid_controls, f"Unknown control {ctrl} in rikka-skills.json")
+
+        for rel in paths_to_check:
+            self.assertTrue((REPO_ROOT / rel).is_file(), f"Manifest references missing file: {rel}")
+
+        for dom_name, dom in manifest["defensive_domains"].items():
+            self.assertTrue(dom.get("non_destructive") is True, f"Domain {dom_name} must declare non_destructive=true")
+
+        mindmap_text = mindmap_path.read_text(encoding="utf-8")
+        self.assertIn("```mermaid", mindmap_text)
+        for ctrl in ("RIKKA-API-01", "RIKKA-AUTH-01", "RIKKA-SUP-01"):
+            self.assertIn(ctrl, mindmap_text)
 
 
 if __name__ == "__main__":

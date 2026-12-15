@@ -6,7 +6,7 @@ description: >
   OS-distro backport confidence grading, client-side supply-chain hygiene, RPKI, and Post-Quantum TLS.
 layer: skill
 agent: va
-version: 1.2.2
+version: 1.2.3
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-15
@@ -27,6 +27,7 @@ last_updated: 2026-12-15
 - **Nginx / Reverse Proxy / CDN Edge**: Audit header inheritance on static-asset `location` blocks (where `add_header Cache-Control` silently drops parent `X-Content-Type-Options: nosniff` and `Strict-Transport-Security`), `/nginx_status`, `/server-status`, pragmatic CSP tradeoffs (`'unsafe-inline'`/`'unsafe-eval'`/wildcards vs third-party compatibility), and apex-domain `DNS CAA`.
 - **REST / GraphQL / Mobile Backends**: Check `/openapi.json`, `/swagger.json`, `/v3/api-docs`, `/actuator/env`, `/metrics`, GraphQL introspection (`WSTG-APIT-01`), credentialed `CORS` origin reflection (`Access-Control-Allow-Credentials: true`, `WSTG-CLNT-07`), and verbose JSON exception traces.
 - **Network / Infrastructure / Servers**: Focus on perimeter isolation of management, plaintext, and database ports (`RIKKA-NET-01`: `TCP 21, 23, 445, 623, 902, 1433, 3306, 3389, 5432, 5900, 6379, 8006, 8291, 9200, 27017`), TLS 1.2/1.3 AEAD cipher strength (`WSTG-CRYP-01`), and X.509 certificate lifecycle.
+- **Grey-Box Authenticated Surface & Stack-Scoped Runner Discipline**: On authenticated Grey-Box runs, inspect actual post-login `Set-Cookie` flags (`HttpOnly`, `Secure`, `SameSite`), post-login session ID rotation (`WSTG-SESS-03` / `CWE-384`), authenticated interior `Cache-Control: no-store` (`WSTG-ATHN-06`), and seed companion crawlers (`katana`, `ZAP`) from the authenticated landing route while excluding logout/mutating paths; scope CVE template passes strictly to detected stack tags so scans complete cleanly within timeout budgets.
 
 ---
 
@@ -34,7 +35,7 @@ last_updated: 2026-12-15
 
 Before confirming any candidate finding, challenge it with three refutation questions and assign an explicit `evidence_state` (`verified`, `potential`, `observed`, `not_affected`, `inconclusive`):
 1. Does the affected path belong to the **origin application** rather than CDN/edge infrastructure (`/cdn-cgi/*`)?
-2. Does the HTTP response (`200` + verified content signature, not an HTML soft-404 or a probe-scoped `401`/`403`/`429` block) prove an actual trust-boundary violation?
+2. Does the HTTP response (`200` + verified content signature, passing **Dual-Canary Anti-Soft-200** checks against 2 random nonexistent paths + normalized SHA-256/length/title comparison + HTML-shell rejection for non-HTML artifacts, and never counting `401`/`403`/`429` access-control blocks as exposed files) prove an actual trust-boundary violation? Require strict word-bounded, format-specific markers (e.g., `<?php\b`, `\bnew\s+PDO\s*\(`, `<h1 class="p">PHP Version`, exact JSON/binary headers)—never bare substrings like `PDO`, `password`, or `"id":`.
 3. Is the `CVSS v3.1` vector and `CWE` mapping proportional to demonstrated impact without double-penalizing controls covered upstream (such as `CSP frame-ancestors` replacing `X-Frame-Options`)?
 
 ---
@@ -68,6 +69,24 @@ Before confirming any candidate finding, challenge it with three refutation ques
 
 ---
 
-## Playbook 6 — Dynamic Standards & Regulatory Mapping
+## Playbook 6 — Defensive API, Auth/SSO & Supply-Chain / SBOM Checklists (`RIKKA-API-01`, `RIKKA-AUTH-01`, `RIKKA-SUP-01`)
 
-Connect verified findings to `OWASP ASVS v4.0`, `CWE`, `CVSS v3.1`, `ISO/IEC 27001:2022 (A.8.8, A.8.20, A.8.24, A.8.29)`, `NIST CSF 2.0`, and any jurisdiction- or sector-specific frameworks injected at runtime via `regulatory_context`.
+All checks below remain strictly read-only and non-destructive; never issue state-mutating writes, mass-assignment payloads, token forgery attacks, or exploitation scripts.
+
+- **API Security Defensive Audit (`RIKKA-API-01`, `WSTG-APIT-01`, `WSTG-CLNT-07`)**:
+  - Inspect read-only schema and documentation exposure (`/openapi.json`, `/swagger.json`, `/v3/api-docs`, GraphQL introspection `WSTG-APIT-01`) and shadow/deprecated API versions (`/api/v1` still active alongside `/api/v2`, OWASP API8/API9).
+  - Review read-only JSON responses for excessive object property disclosure (BOPLA / OWASP API3, e.g., internal hashes, PII fields, or role flags leaking beyond UI need) and verbose exception traces (`WSTG-ERRH-01`/`WSTG-ERRH-02`).
+  - Record sequential numeric resource routes (`/api/v1/orders/123`, OWASP API1 BOLA candidates) as `potential` (`needs_validation`) unless verified via authorized multi-account read-only comparison, verify presence of rate-limit telemetry (`X-RateLimit-*` / `Retry-After` / `HTTP 429`, OWASP API4), and check credentialed `CORS` origin reflection (`WSTG-CLNT-07`).
+- **Federated Auth, SSO, OAuth 2.1 / OIDC / SAML / JWT Audit (`RIKKA-AUTH-01`, `RIKKA-IDN-01`, `WSTG-SESS-02`, `WSTG-SESS-03`)**:
+  - Audit OIDC/OAuth discovery metadata (`/.well-known/openid-configuration`, `jwks_uri`) to confirm deprecated `implicit` and `password` grants are disabled and `PKCE S256` is advertised (`OWASP ASVS V2/V3`).
+  - Verify strict exact-match `redirect_uri` policy (no wildcard host/path drift or open redirects `WSTG-CLNT-04`), and passively inspect observed JWT headers for unsafe algorithm metadata (`alg: none`, unexpected symmetric fallback, opaque `kid` hygiene) and bounded token expiration (`exp`).
+  - On Grey-Box/White-Box runs, verify pre/post-login session ID rotation (`WSTG-SESS-03`, comparing SHA-256 hashes only), post-login `HttpOnly`/`Secure`/`SameSite` cookie attributes (`WSTG-SESS-02`), authenticated `Cache-Control: no-store` (`WSTG-ATHN-06`), SSO logout/revocation propagation (`WSTG-SESS-06`), and RBAC middleware consistency.
+- **Supply-Chain, Dependency Lockfile SBOM & CI/CD Audit (`RIKKA-SUP-01`, `RIKKA-CLNT-01`)**:
+  - When authorized repository, container, or lockfile access is available (White-Box / Grey-Box), generate CycloneDX/SPDX SBOMs from lockfiles (`composer.lock`, `package-lock.json`, `pnpm-lock.yaml`, `requirements.txt`, `go.sum`, `Cargo.lock`) and correlate findings via **Trivy** or **OSV-Scanner** against **CISA KEV** and **FIRST EPSS**.
+  - Flag End-of-Life (EOL) runtimes, frameworks, and frontend libraries (`CWE-1104`), unpinned third-party CDN scripts lacking Subresource Integrity (`SRI`, `CWE-829`), exposed production `.js.map` source maps (`CWE-540`), hardcoded secrets (always redacted at collector ingress, `CWE-798`), and CI/CD workflows lacking commit-SHA action pinning or least-privilege `permissions: read`.
+
+---
+
+## Playbook 7 — Dynamic Standards & Regulatory Mapping
+
+Connect verified findings to `OWASP ASVS v4.0`, `OWASP API Security Top 10:2023`, `CWE`, `CVSS v3.1`, `ISO/IEC 27001:2022 (A.8.8, A.8.20, A.8.24, A.8.28, A.8.29, A.8.30)`, `NIST CSF 2.0`, and any jurisdiction- or sector-specific frameworks injected at runtime via `regulatory_context`.

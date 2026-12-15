@@ -6,6 +6,22 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
+## [1.2.3] - 2026-12-15
+
+### Ditambahkan
+- **Peta Arsitektur Visual & Manifes Indeks Skill (`MINDMAP.md` & `rikka-skills.json`)**: Menyediakan diagram Mermaid 6 lapis kognitif, 4 agen spesialis, domain defensif, alur *Black-Box / Grey-Box / White-Box*, serta manifes indeks JSON terstruktur (`posture: "defensive-non-destructive"`) untuk integrasi *skill loader* & *agent registry*.
+- **Perluasan Checklist Defensif Non-Destruktif (`RIKKA-API-01`, `RIKKA-AUTH-01`, `RIKKA-SUP-01`)**:
+  - **API Security (`RIKKA-API-01`)**: Audit baca-saja OWASP API Top 10 (2023) — paparan OpenAPI/Swagger/GraphQL introspection, *shadow/deprecated versions*, indikator BOPLA & BOLA/BFLA berpasangan (*read-only `GET`*), *rate-limit telemetry*, dan `CORS` berkredensial.
+  - **Federated Auth & SSO (`RIKKA-AUTH-01`)**: Audit OAuth 2.1/OIDC (`PKCE S256`, larangan `implicit`/`password`), validasi ketat `redirect_uri`, inspeksi pasif header/expiry JWT (`alg`/`kid`/`exp`), propagasi invalidasi *logout* (`WSTG-SESS-06`), serta batas *session timeout* (`WSTG-SESS-07`).
+  - **Supply-Chain, Lockfile SBOM & CI/CD (`RIKKA-SUP-01`)**: Audit White-Box/Grey-Box lockfile (`composer.lock`, `package-lock.json`, `requirements.txt`, `go.sum`) melalui Trivy/OSV-Scanner berkorelasi CISA KEV & EPSS, siklus EOL, SRI, `.js.map`, redaksi rahasia, dan *commit-SHA pinning* alur CI/CD.
+- **Uji Regresi ke-16 (`test_16_skill_manifest_and_mindmap_integrity`)**: Memvalidasi integritas `rikka-skills.json`, keberadaan seluruh path berkas yang dirujuk, konsistensi ID `WSTG-*`/`RIKKA-*`, deklarasi `non_destructive: true`, dan keberadaan diagram Mermaid pada `MINDMAP.md`.
+
+### Diperkeras & Disempurnakan
+- **Protokol Dual-Canary Anti-Soft-200 & Signature Konten Ketat (`WSTG-CONF-04`, `va` & `pentest`)**: Mewajibkan 2 jalur *canary* acak (dotfile + ekstensi skrip) untuk membandingkan SHA-256 mentah & ternormalisasi, panjang ±5%, `<title>`, menolak *HTML shell* (`<!DOCTYPE html>`) pada artefak non-HTML, tidak pernah melaporkan blokir `401`/`403` sebagai kebocoran berkas, dan mewajibkan pola *word-bounded* (mis. `<?php\b`, `\bnew\s+PDO\s*\(`) bukan substring longgar seperti `PDO`, `password`, atau `"id":`.
+- **Kedalaman Grey-Box Terautentikasi (`WSTG-SESS-02/03`, `WSTG-ATHN-06`, `WSTG-ATHZ-02/04`)**: Menambahkan verifikasi rotasi sesi pra/pasca-login via hash SHA-256, audit flag cookie `Set-Cookie` aktual pasca-login, header `Cache-Control: no-store` pada halaman interior, *bounded crawl* terautentikasi yang mengecualikan jalur logout/mutatif, *Differential Authorization* (termasuk deteksi kebocoran body pada `HTTP 301/302` tanpa `exit;`), serta pembatasan *stack-scoped CVE pass* pada runner.
+
+---
+
 ## [1.2.2] - 2026-12-15
 
 ### Diperbaiki (dari review independen ChatGPT & GLM atas v1.2.1)

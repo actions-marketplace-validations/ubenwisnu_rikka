@@ -7,7 +7,7 @@ description: >
   Governance Synthesis.
 layer: orchestrator
 agent: all
-version: 1.2.2
+version: 1.2.3
 license: MIT
 author: Uben Wisnu
 last_updated: 2026-12-15
