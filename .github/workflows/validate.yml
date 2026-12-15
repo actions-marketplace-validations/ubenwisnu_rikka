@@ -1,0 +1,37 @@
+name: Validasi & Uji Keamanan Rikka
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    name: Frontmatter, WSTG v4.2, JSON Schema & Host Guard Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Siapkan Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Siapkan PHP 8.4 untuk uji RikkaGuard.php
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          coverage: none
+
+      - name: Jalankan validator & rangkaian uji unit penuh
+        run: bash scripts/validate.sh
+
+      - name: Uji installer sinkronisasi (--dry-run & --all-dirs)
+        run: |
+          mkdir -p /tmp/target-app
+          bash scripts/sync-to-project.sh /tmp/target-app --dry-run
+          bash scripts/sync-to-project.sh /tmp/target-app --all-dirs
+          test -f /tmp/target-app/.agents/souls/rikka/va/SOUL.md
+          test -f /tmp/target-app/.agents/memorys/rikka/attack-taxonomy/MEMORY.md
+          test -f /tmp/target-app/.agents/skills/rikka/.rikka-manifest

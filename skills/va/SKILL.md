@@ -1,0 +1,73 @@
+---
+name: rikka-va
+description: >
+  Evidence-based Vulnerability Assessment playbooks covering stack-aware progressive disclosure,
+  Challenger false-positive triage, live primary-source CISA KEV & NIST NVD v2.0 correlation,
+  OS-distro backport confidence grading, client-side supply-chain hygiene, RPKI, and Post-Quantum TLS.
+layer: skill
+agent: va
+version: 1.1.0
+author: Uben Wisnu
+license: MIT
+last_updated: 2026-12-15
+---
+
+# SKILL — Vulnerability Assessment Specialist (`va`)
+
+> Stack-aware progressive disclosure playbooks, Challenger refutation criteria, primary-source threat-intelligence rules, and modern threat-surface checks aligned with `OWASP ASVS v4.0`, `CVSS v3.1`, `CWE`, `ISO/IEC 27001:2022`, `NIST CSF 2.0`, and JSON Schemas (`schemas/assess.schema.json`, `schemas/challenge.schema.json`, `schemas/finding.schema.json`).
+>
+> **6-Layer Cognitive Assembly**: When activated standalone in an editor or via a host runner, always load sibling layers in order: `souls/va/SOUL.md` → `rules/va/RULES.md` → `skills/va/SKILL.md` → `styles/va/STYLE.md` → `workflows/va/WORKFLOW.md` → `memorys/va/MEMORY.md` + `memorys/attack-taxonomy/MEMORY.md` (or `.agents/{layer}/rikka/va/...` when synced).
+
+---
+
+## Playbook 1 — Stack-Aware Progressive Disclosure (Apply Only What Matches the Target)
+
+- **Laravel / PHP Modern Frameworks**: Check read-only exposure of `/_ignition/health-check`, `/telescope`, `/horizon`, `/_debugbar/open`, `/log-viewer`, `/storage/logs/laravel.log`, `/.env`, `/composer.json`, `/composer.lock`, `APP_DEBUG` stack traces, session cookie flags (`HttpOnly`, `Secure`, `SameSite`), and `Content-Security-Policy` `frame-ancestors`/`base-uri`/`form-action`.
+- **Legacy PHP / CodeIgniter / WordPress**: Check `/.git/HEAD`, `/phpinfo.php`, `/info.php`, `/config.php.bak`, `/config.php~`, `/backup.sql`, `/error_log`, `/application/config/database.php`, `/wp-content/debug.log`, `/wp-json/wp/v2/users`, `/uploads/` directory listing (`WSTG-CONF-04`), and raw PHP/SQL error disclosure (`display_errors`, `WSTG-ERRH-01`/`WSTG-ERRH-02`).
+- **Nginx / Reverse Proxy / CDN Edge**: Audit header inheritance on static-asset `location` blocks (where `add_header Cache-Control` silently drops parent `X-Content-Type-Options: nosniff` and `Strict-Transport-Security`), `/nginx_status`, `/server-status`, pragmatic CSP tradeoffs (`'unsafe-inline'`/`'unsafe-eval'`/wildcards vs third-party compatibility), and apex-domain `DNS CAA`.
+- **REST / GraphQL / Mobile Backends**: Check `/openapi.json`, `/swagger.json`, `/v3/api-docs`, `/actuator/env`, `/metrics`, GraphQL introspection (`WSTG-APIT-01`), credentialed `CORS` origin reflection (`Access-Control-Allow-Credentials: true`, `WSTG-CLNT-07`), and verbose JSON exception traces.
+- **Network / Infrastructure / Servers**: Focus on perimeter isolation of management, plaintext, and database ports (`RIKKA-NET-01`: `TCP 21, 23, 445, 623, 902, 1433, 3306, 3389, 5432, 5900, 6379, 8006, 8291, 9200, 27017`), TLS 1.2/1.3 AEAD cipher strength (`WSTG-CRYP-01`), and X.509 certificate lifecycle.
+
+---
+
+## Playbook 2 — Challenger Second-Pass Triage (Anti-False-Positive Gate)
+
+Before confirming any candidate finding, challenge it with three refutation questions and assign an explicit `evidence_state` (`verified`, `potential`, `observed`, `not_affected`, `inconclusive`):
+1. Does the affected path belong to the **origin application** rather than CDN/edge infrastructure (`/cdn-cgi/*`)?
+2. Does the HTTP response (`200` + verified content signature, not an HTML soft-404 or a probe-scoped `401`/`403`/`429` block) prove an actual trust-boundary violation?
+3. Is the `CVSS v3.1` vector and `CWE` mapping proportional to demonstrated impact without double-penalizing controls covered upstream (such as `CSP frame-ancestors` replacing `X-Frame-Options`)?
+
+---
+
+## Playbook 3 — Live Primary-Source CISA KEV, NIST NVD v2.0 & EOL Correlation
+
+- **Mandatory Live Primary-Source Verification**: Every version-based vulnerability finding (`PHP`, `Nginx`, `Apache`, `OpenSSH`, `jQuery`, `Bootstrap`, `WordPress`, `MariaDB`, `MySQL`, `Exim`, `Redis`) must correlate against live or timestamp-cached **CISA Known Exploited Vulnerabilities (KEV)**, **NIST NVD REST API v2.0**, or **Google OSV.dev / Trivy SBOM** feeds. Never invent CVE IDs, and cite the primary feed verification date whenever provided in telemetry.
+- **Dated Reference Examples (Snapshot 2026-12 — Always Re-Verify Against Live Feeds)**:
+  - `CVE-2026-109618` (CVSS v3.1 `9.8`, CISA KEV) & `CVE-2026-109619` (CVSS v3.1 `8.1`, CISA KEV): PHP core OOM state-corruption & global request UAF (`php2shell` class) affecting PHP `< 8.2.35`, `< 8.3.36`, `< 8.4.27`, `< 8.5.12` (fixed in `8.2.35`, `8.3.36`, `8.4.27`, `8.5.12`).
+  - `CVE-2026-129289` (`GHSA-qc49-hpvq-g2w6`, NIST NVD): PHP-FPM FastCGI unread request-body smuggling affecting PHP `< 8.2.36`, `< 8.3.37`, `< 8.4.28`, `< 8.5.13` (fixed in `8.2.36`, `8.3.37`, `8.4.28`, `8.5.13`).
+  - `CVE-2019-11043` (CISA KEV Nginx + PHP-FPM `fastcgi_split_path_info`), `CVE-2023-44487` (CISA KEV HTTP/2 Rapid Reset), `CVE-2024-6387` (OpenSSH `regreSSHion`), and **End-of-Life (EOL)** software branches receiving zero upstream security patches.
+- **OS-Distro Backport Confidence Calibration**: Enterprise Linux packages (`Ubuntu`, `Debian`, `RHEL`, `AlmaLinux`, `Alpine`) backport CVE fixes without incrementing upstream banner versions (e.g., `nginx/1.18.0 (Ubuntu)`). When a distro token is present, grade as **`Confidence: Medium (Verify OS Backport via dpkg/rpm/apk or White-Box SBOM)`** rather than issuing an unverified Critical hard-cap.
+
+---
+
+## Playbook 4 — Vendor Negligence, Client-Side Bundle & Supply-Chain Hygiene (`RIKKA-CLNT-01`)
+
+- **Production Source-Map Exposure (`CWE-540`, `RIKKA-CLNT-01`)**: Verify whether `/assets/*.js` exposes downloadable `.js.map` files (`HTTP 200` with `"version":3` and `"sources"`), leaking full proprietary frontend source code.
+- **Hardcoded Secrets in Client Bundles (`CWE-798`, `RIKKA-CLNT-01` / Gitleaks)**: Detect leaked cloud keys, payment gateway secrets, bot tokens, private keys, or internal `RFC1918` endpoints inside public JS/HTML—**always redact matches (`[REDACTED]`)** before prompt/report serialization.
+- **Third-Party Script Supply-Chain Risk (`CWE-829`, `RIKKA-CLNT-01`)**: Flag unpinned `@latest` CDN URLs, high-risk polyfill domains, or third-party scripts loaded on authenticated/transactional pages without Subresource Integrity (`integrity="sha384-..."`).
+- **Non-Destructive Upload & FastCGI Precursors (`WSTG-CONF-06`, `WSTG-CONF-09`, `CWE-434` / `CWE-436`)**: Passively check via `HTTP OPTIONS` whether `/uploads/` or `/storage/` advertises write verbs (`PUT`, `MOVE`, `PROPFIND`) and whether `/index.php/nonexistent.ico` triggers PHP execution (`cgi.fix_pathinfo=1`) **without ever uploading a file**.
+
+---
+
+## Playbook 5 — Advanced Threat Surface (Identity, BMC/Edge, BOLA/SSRF, RPKI & Post-Quantum)
+
+- **Identity & Session-Replay Window (`RIKKA-IDN-01`, `WSTG-SESS-02`)**: Inspect `/.well-known/openid-configuration` for deprecated `implicit`/`password` grants or missing `PKCE S256`, record positive `FIDO2/WebAuthn Passkey` presence, flag session cookies with `Max-Age`/`Expires > 30 days`, and flag unencrypted serialized PHP/Java objects (`O:\d+:"` / `rO0AB`) in `Set-Cookie` (`CWE-502`).
+- **Out-of-Band Management & Edge Appliances (`WSTG-CONF-05`)**: Flag signature-verified public exposure of admin/BMC/hypervisor consoles (`Redfish /redfish/v1/`, `iDRAC`, `iLO`, `VMware ESXi /ui/`, `Proxmox`, `RouterOS WebFig`) as `High`, and note internet-facing VPN/firewall portals (`Fortinet`, `Ivanti`, `Citrix`, `Palo Alto`) for strict CISA KEV patch SLA enforcement.
+- **BOLA & SSRF Surface Mapping (`WSTG-ATHZ-04`, `WSTG-INPV-19`)**: Record sequential numeric object IDs (`/api/v1/orders/123`) and URL-fetching parameters (`url`, `webhook`, `callback`, `fetch`) honestly as `potential` (`needs_validation`) candidates—**never send SSRF payloads**.
+- **BGP RPKI & Post-Quantum TLS 1.3 (`RIKKA-CRYP-01`)**: Validate public IP prefix **RPKI ROA** status (`RFC 6811`, `valid` vs `invalid`) and check TLS 1.3 hybrid post-quantum key-exchange readiness (**`X25519MLKEM768` — NIST FIPS 203 ML-KEM + IETF RFC 10024**) as a strategic `Informational` crypto-agility indicator.
+
+---
+
+## Playbook 6 — Dynamic Standards & Regulatory Mapping
+
+Connect verified findings to `OWASP ASVS v4.0`, `CWE`, `CVSS v3.1`, `ISO/IEC 27001:2022 (A.8.8, A.8.20, A.8.24, A.8.29)`, `NIST CSF 2.0`, and any jurisdiction- or sector-specific frameworks injected at runtime via `regulatory_context`.

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ubenwisnu/rikka/schemas/analyst-report.schema.json",
+  "title": "Rikka Executive Governance & Cross-Pillar Synthesis Output",
+  "description": "Structured 5-key JSON contract for the analyst specialist agent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "executive_summary",
+    "pillar_insights",
+    "cross_pillar_correlation",
+    "remediation_priorities",
+    "compliance_readiness"
+  ],
+  "properties": {
+    "executive_summary": {
+      "type": "string",
+      "minLength": 10
+    },
+    "pillar_insights": {
+      "type": ["object", "string"]
+    },
+    "cross_pillar_correlation": {
+      "type": "string",
+      "minLength": 10
+    },
+    "remediation_priorities": {
+      "type": ["array", "string"]
+    },
+    "compliance_readiness": {
+      "type": ["string", "object"]
+    }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ubenwisnu/rikka/schemas/assess.schema.json",
+  "title": "Rikka Mode 1 Read-Only Assessment Plan",
+  "description": "Structured output contract for Rikka Mode 1 (assess) read-only check planning in va and pentest agents.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "detected_stack",
+    "risk_hypotheses",
+    "candidate_readonly_paths"
+  ],
+  "properties": {
+    "assessment_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "agent_id": {
+      "type": "string",
+      "enum": ["va", "pentest"]
+    },
+    "detected_stack": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "risk_hypotheses": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 400
+      }
+    },
+    "candidate_readonly_paths": {
+      "type": "array",
+      "maxItems": 15,
+      "items": {
+        "type": "string",
+        "pattern": "^/[a-zA-Z0-9._\\-/]+$",
+        "maxLength": 160
+      }
+    },
+    "sensitive_exposure_paths": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "pattern": "^/[a-zA-Z0-9._\\-/]+$",
+        "maxLength": 160
+      }
+    },
+    "access_control_paths": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "pattern": "^/[a-zA-Z0-9._\\-/]+$",
+        "maxLength": 160
+      }
+    },
+    "header_focus_notes": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    },
+    "recommended_defensive_tags": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9_-]+$",
+        "maxLength": 48
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "maxLength": 300
+      }
+    }
+  }
+}

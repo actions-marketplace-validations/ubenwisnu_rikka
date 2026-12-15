@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ubenwisnu/rikka/schemas/challenge.schema.json",
+  "title": "Rikka Mode 2 Independent Challenger Decisions",
+  "description": "Structured output contract for Rikka Mode 2 (challenge) refutation and evidence-confidence grading.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decisions"
+  ],
+  "properties": {
+    "assessment_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "agent_id": {
+      "type": "string",
+      "enum": ["stress", "va", "pentest", "analyst"]
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "finding_id",
+          "verdict",
+          "reason"
+        ],
+        "properties": {
+          "finding_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "needs_validation",
+              "hardening_note",
+              "rejected_false_positive"
+            ]
+          },
+          "evidence_state": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "potential",
+              "observed",
+              "not_affected",
+              "inconclusive"
+            ]
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["High", "Medium", "Low"]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          },
+          "evidence_refs": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        }
+      }
+    }
+  }
+}
