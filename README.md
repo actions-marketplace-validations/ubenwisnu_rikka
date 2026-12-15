@@ -24,6 +24,7 @@
   <a href="memorys/attack-taxonomy/MEMORY.md"><img src="https://img.shields.io/badge/taksonomi-32_kelas_serangan-EC1B7C.svg?style=flat-square" alt="Taksonomi 32 Kelas Serangan"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/eksekusi-non--destruktif-0D9488.svg?style=flat-square" alt="Eksekusi Non-Destruktif"></a>
   <a href="https://github.com/sponsors/ubenwisnu"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-EA4AAA.svg?style=flat-square" alt="GitHub Sponsors"></a>
+  <a href="https://trakteer.id/ubenwisnu"><img src="https://img.shields.io/badge/trakteer-support-BE1E2D.svg?style=flat-square" alt="Trakteer"></a>
 </p>
 
 ---
