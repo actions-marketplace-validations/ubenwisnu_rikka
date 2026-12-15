@@ -1,5 +1,5 @@
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine for Rikka (v1.2.1) — TypeScript / Node.js.
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.2.2) — TypeScript / Node.js.
  */
 
 import { lookup } from "node:dns/promises";
@@ -8,7 +8,7 @@ import { isIP } from "node:net";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const POLICY_VERSION = "1.2.1";
+export const POLICY_VERSION = "1.2.2";
 
 export type AgentKey = "stress" | "va" | "pentest" | "analyst";
 export type SafeHttpMethod = "GET" | "HEAD" | "OPTIONS";
@@ -180,7 +180,11 @@ export function sanitizeReadOnlyPath(
   }
 
   if (allowedPrefixes !== undefined) {
-    if (!allowedPrefixes.some((p) => p.length > 0 && decoded.startsWith(p))) return null;
+    if (!allowedPrefixes.some((p) => {
+      if (p.length === 0) return false;
+      const base = p.replace(/\/+$/, "");
+      return base === "" || decoded === base || decoded.startsWith(`${base}/`);
+    })) return null;
   }
 
   return decoded;
@@ -196,6 +200,7 @@ function isNonGlobalIpv4Bytes(a: number, b: number, c: number, d: number): boole
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 88 && c === 99) ||
     (a === 192 && b === 168) ||
     (a === 198 && (b === 18 || b === 19)) ||
     (a === 198 && b === 51 && c === 100) ||
@@ -257,6 +262,15 @@ export function isNonGlobalIp(ip: string): boolean {
     if (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] === 0x0d && bytes[3] === 0xb8) return true;
     if (bytes[0] === 0x01 && bytes[1] === 0x00 && bytes.slice(2, 8).every((x) => x === 0)) return true;
     if (bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b) return true;
+    if (
+      (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] < 0x02) ||
+      (bytes[0] === 0x20 && bytes[1] === 0x02) ||
+      (bytes[0] === 0x3f && bytes[1] === 0xff && (bytes[2] & 0xf0) === 0) ||
+      (bytes[0] === 0x5f && bytes[1] === 0x00) ||
+      (bytes[0] === 0xfe && (bytes[1] & 0xc0) === 0xc0)
+    ) {
+      return true;
+    }
     return false;
   }
   return true;
@@ -495,77 +509,238 @@ function scoreToGrade(score: number): "A+" | "A" | "B" | "C" | "D" | "F" {
   return "F";
 }
 
+export type PostureFinding = {
+  severity?: string;
+  confidence?: string;
+  verified?: boolean;
+  kev?: boolean;
+  tags?: readonly string[];
+};
+
+/** Derive Hard-Cap flags deterministically from verified findings (never from LLM-provided booleans). */
+export function derivePostureFlags(findings: readonly PostureFinding[] = []): Record<string, boolean> {
+  const flags: Record<string, boolean> = {
+    unpatched_kev_high_confidence: false,
+    verified_critical_high_confidence: false,
+    public_oob_mgmt_or_db: false,
+    verified_high_high_confidence: false,
+    client_secret_or_writable_upload: false,
+  };
+  let verifiedMedium = 0;
+  for (const f of findings) {
+    if (f.verified !== true) continue;
+    const severity = String(f.severity ?? "").toLowerCase();
+    const highConf = String(f.confidence ?? "").toLowerCase() === "high";
+    const tags = new Set((f.tags ?? []).map(String));
+    if (highConf && (f.kev === true || tags.has("unpatched_kev"))) flags.unpatched_kev_high_confidence = true;
+    if (highConf && (severity === "critical" || tags.has("exposed_sensitive_artifact"))) {
+      flags.verified_critical_high_confidence = true;
+    }
+    if (tags.has("public_oob_mgmt") || tags.has("public_database")) flags.public_oob_mgmt_or_db = true;
+    if (highConf && severity === "high") flags.verified_high_high_confidence = true;
+    if (tags.has("client_bundle_secret") || tags.has("writable_upload")) {
+      flags.client_secret_or_writable_upload = true;
+    }
+    if (severity === "medium") verifiedMedium += 1;
+  }
+  if (verifiedMedium >= 2) flags.client_secret_or_writable_upload = true;
+  return flags;
+}
+
+/**
+ * Evidence-based posture score. Domains without pass/fail evidence are "unassessed", never full credit.
+ * `not_applicable` leaves the denominator; `not_tested` stays in it with zero credit.
+ * `null` for capacity_resilience means out of scope.
+ */
 export function calculatePostureScore(
   domainChecks: Record<string, readonly CheckStatus[] | null | undefined>,
   rootReachable = true,
   flags: Record<string, boolean | undefined> = {},
+  findings: readonly PostureFinding[] = [],
 ): {
   policy_version: string;
-  overall_score: number;
-  grade: "A+" | "A" | "B" | "C" | "D" | "F";
+  overall_score: number | null;
+  grade: "A+" | "A" | "B" | "C" | "D" | "F" | "UNASSESSED";
+  coverage: number;
   domains: Record<string, number | null>;
+  unassessed_domains: string[];
+  out_of_scope_domains: string[];
   triggered_hard_caps: Array<{ cap_id: string; max_score: number; reason: string }>;
 } {
+  const active = derivePostureFlags(findings);
+  for (const [k, v] of Object.entries(flags)) active[k] = Boolean(active[k]) || Boolean(v);
+
   const domainsOut: Record<string, number | null> = {};
-  let earnedPoints = 0;
+  const unassessed: string[] = [];
+  const outOfScope: string[] = [];
+  let earned = 0;
   let activeMax = 0;
+  let assessedMax = 0;
 
   for (const [domainId, maxPts] of DOMAIN_WEIGHTS) {
     if (domainId === "capacity_resilience" && domainId in domainChecks && domainChecks[domainId] === null) {
       domainsOut[domainId] = null;
+      outOfScope.push(domainId);
       continue;
     }
     activeMax += maxPts;
     if (domainId === "http_headers_cookies" && !rootReachable) {
       domainsOut[domainId] = 0;
+      assessedMax += maxPts;
       continue;
     }
     const checks = domainChecks[domainId] ?? [];
-    const applicable = checks.filter((st) => st !== "not_applicable");
-    const score =
-      applicable.length === 0
-        ? rootReachable
-          ? maxPts
-          : 0
-        : Math.round((applicable.filter((st) => st === "pass").length / applicable.length) * maxPts * 10) / 10;
+    const inScope = checks.filter((st) => st !== "not_applicable");
+    const hasEvidence = inScope.some((st) => st === "pass" || st === "fail");
+    if (!hasEvidence) {
+      if (!rootReachable) {
+        domainsOut[domainId] = 0;
+        assessedMax += maxPts;
+      } else {
+        domainsOut[domainId] = null;
+        unassessed.push(domainId);
+      }
+      continue;
+    }
+    const score = Math.round((inScope.filter((st) => st === "pass").length / inScope.length) * maxPts * 10) / 10;
     domainsOut[domainId] = score;
-    earnedPoints += score;
+    earned += score;
+    assessedMax += maxPts;
   }
 
-  let overall = activeMax > 0 ? Math.round((earnedPoints / activeMax) * 1000) / 10 : 0;
+  const coverage = activeMax > 0 ? assessedMax / activeMax : 0;
+  let overall: number | null = assessedMax > 0 ? Math.round((earned / assessedMax) * 1000) / 10 : null;
 
   const hardCaps: Array<{ cap_id: string; max_score: number; reason: string }> = [];
-  if (flags.unpatched_kev_high_confidence || flags.verified_critical_high_confidence) {
+  if (active.unpatched_kev_high_confidence || active.verified_critical_high_confidence) {
     hardCaps.push({
       cap_id: "HC-KEV-OR-CRITICAL",
       max_score: 49,
       reason: "Confirmed unpatched CISA KEV or verified Critical exposure (Confidence: High).",
     });
   }
-  if (flags.public_oob_mgmt_or_db || flags.verified_high_high_confidence) {
+  if (active.public_oob_mgmt_or_db || active.verified_high_high_confidence) {
     hardCaps.push({
       cap_id: "HC-OOB-MGMT-OR-HIGH",
       max_score: 64,
       reason: "Public out-of-band management/database exposure or verified High finding.",
     });
   }
-  if (flags.client_secret_or_writable_upload) {
+  if (active.client_secret_or_writable_upload) {
     hardCaps.push({
       cap_id: "HC-VENDOR-NEGLIGENCE",
       max_score: 77,
       reason: "Verified client-bundle secret leak, writable upload path, or multiple Medium findings.",
     });
   }
-
-  for (const cap of hardCaps) {
-    if (overall > cap.max_score) overall = cap.max_score;
+  const evidenceCapTriggered = hardCaps.length > 0;
+  if (overall !== null && coverage < 0.9) {
+    hardCaps.push({
+      cap_id: "HC-INSUFFICIENT-COVERAGE",
+      max_score: 94,
+      reason: "Less than 90% of in-scope domain weight has pass/fail evidence; A+ is unavailable.",
+    });
   }
+
+  if (overall !== null) {
+    for (const cap of hardCaps) {
+      if (overall > cap.max_score) overall = cap.max_score;
+    }
+  }
+
+  const grade = overall === null || (coverage < 0.5 && !evidenceCapTriggered) ? "UNASSESSED" : scoreToGrade(overall);
 
   return {
     policy_version: POLICY_VERSION,
     overall_score: overall,
-    grade: scoreToGrade(overall),
+    grade,
+    coverage: Math.round(coverage * 1000) / 1000,
     domains: domainsOut,
+    unassessed_domains: unassessed,
+    out_of_scope_domains: outOfScope,
     triggered_hard_caps: hardCaps,
   };
+}
+
+const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+function parseRfc3339(value: unknown): number | null {
+  if (typeof value !== "string" || !RFC3339_RE.test(value)) return null;
+  const t = Date.parse(value);
+  return Number.isNaN(t) ? null : t;
+}
+
+export type ScopeManifest = Record<string, unknown>;
+
+/** Runtime scope checks a JSON Schema cannot express. Empty array = scope currently usable. */
+export function validateScope(scope: ScopeManifest, now?: string): string[] {
+  const errors: string[] = [];
+  for (const key of [
+    "scope_id", "roe_reference", "authorized_by", "valid_from", "valid_until", "environment",
+    "probing_mode", "authorized_hosts", "allowed_ports", "follow_redirects",
+  ]) {
+    if (!(key in scope)) errors.push(`missing:${key}`);
+  }
+  if (errors.length > 0) return errors;
+
+  const start = parseRfc3339(scope.valid_from);
+  const end = parseRfc3339(scope.valid_until);
+  if (start === null) errors.push("invalid:valid_from");
+  if (end === null) errors.push("invalid:valid_until");
+  if (start !== null && end !== null) {
+    if (end <= start) errors.push("window:valid_until_not_after_valid_from");
+    const current = now === undefined ? Date.now() : parseRfc3339(now);
+    if (current === null) errors.push("invalid:now");
+    else if (current < start) errors.push("window:not_yet_valid");
+    else if (current > end) errors.push("window:expired");
+  }
+
+  if (!["Production", "Staging", "UAT", "Development"].includes(String(scope.environment))) {
+    errors.push("invalid:environment");
+  }
+  if (!["passive_only", "active_readonly"].includes(String(scope.probing_mode))) errors.push("invalid:probing_mode");
+  if (scope.follow_redirects !== false) errors.push("invalid:follow_redirects_must_be_false");
+  const hosts = scope.authorized_hosts;
+  if (!Array.isArray(hosts) || hosts.length === 0 || !hosts.every((h) => typeof h === "string" && h.trim() !== "")) {
+    errors.push("invalid:authorized_hosts");
+  }
+  const ports = scope.allowed_ports;
+  if (!Array.isArray(ports) || ports.length === 0 || !ports.every((p) => Number.isInteger(p) && p >= 1 && p <= 65535)) {
+    errors.push("invalid:allowed_ports");
+  }
+
+  if (scope.stress_testing_enabled === true) {
+    const kill = scope.stress_kill_switch as Record<string, unknown> | undefined;
+    if (typeof kill !== "object" || kill === null || kill.abort_on_breach !== true) {
+      errors.push("stress:kill_switch_required");
+    } else if (scope.environment === "Production" && kill.maintenance_window_approved !== true) {
+      errors.push("stress:production_maintenance_window_not_approved");
+    }
+  }
+  return errors;
+}
+
+/** Fail-closed gate: returns the validated request only if scope AND request policy both allow it. */
+export function scopeAllowsRequest(
+  scope: ScopeManifest,
+  method: string,
+  url: string,
+  now?: string,
+): ReturnType<typeof validateReadOnlyRequest> {
+  if (validateScope(scope, now).length > 0 || scope.probing_mode !== "active_readonly") return null;
+  let pathname = "/";
+  try {
+    pathname = new URL(url.trim()).pathname || "/";
+  } catch {
+    return null;
+  }
+  const prefixes = (scope.allowed_path_prefixes as string[] | undefined) ?? [];
+  if (prefixes.length > 0 && sanitizeReadOnlyPath(pathname, prefixes) === null) return null;
+  return validateReadOnlyRequest(
+    method,
+    url,
+    scope.authorized_hosts as string[],
+    Boolean(scope.allow_private_targets),
+    scope.allowed_ports as number[],
+  );
 }

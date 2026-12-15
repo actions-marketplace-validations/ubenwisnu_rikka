@@ -9,7 +9,10 @@
     "policy_version",
     "overall_score",
     "grade",
+    "coverage",
     "domains",
+    "unassessed_domains",
+    "out_of_scope_domains",
     "triggered_hard_caps"
   ],
   "properties": {
@@ -19,13 +22,25 @@
       "maxLength": 32
     },
     "overall_score": {
-      "type": "number",
+      "type": [
+        "number",
+        "null"
+      ],
       "minimum": 0,
-      "maximum": 100
+      "maximum": 100,
+      "description": "null only when no in-scope domain has pass/fail evidence."
     },
     "grade": {
       "type": "string",
-      "enum": ["A+", "A", "B", "C", "D", "F"]
+      "enum": [
+        "A+",
+        "A",
+        "B",
+        "C",
+        "D",
+        "F",
+        "UNASSESSED"
+      ]
     },
     "domains": {
       "type": "object",
@@ -39,12 +54,54 @@
         "capacity_resilience"
       ],
       "properties": {
-        "transport_crypto": { "type": "number", "minimum": 0, "maximum": 20 },
-        "http_headers_cookies": { "type": "number", "minimum": 0, "maximum": 15 },
-        "authentication_access": { "type": "number", "minimum": 0, "maximum": 20 },
-        "exposure_supply_chain": { "type": "number", "minimum": 0, "maximum": 20 },
-        "perimeter_waf_input": { "type": "number", "minimum": 0, "maximum": 15 },
-        "capacity_resilience": { "type": ["number", "null"], "minimum": 0, "maximum": 10 }
+        "transport_crypto": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 20
+        },
+        "http_headers_cookies": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 15
+        },
+        "authentication_access": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 20
+        },
+        "exposure_supply_chain": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 20
+        },
+        "perimeter_waf_input": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 15
+        },
+        "capacity_resilience": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 10
+        }
       }
     },
     "triggered_hard_caps": {
@@ -52,16 +109,53 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["cap_id", "max_score", "reason"],
+        "required": [
+          "cap_id",
+          "max_score",
+          "reason"
+        ],
         "properties": {
           "cap_id": {
             "type": "string",
-            "enum": ["HC-KEV-OR-CRITICAL", "HC-OOB-MGMT-OR-HIGH", "HC-VENDOR-NEGLIGENCE"]
+            "enum": [
+              "HC-KEV-OR-CRITICAL",
+              "HC-OOB-MGMT-OR-HIGH",
+              "HC-VENDOR-NEGLIGENCE",
+              "HC-INSUFFICIENT-COVERAGE"
+            ]
           },
-          "max_score": { "type": "integer", "minimum": 0, "maximum": 100 },
-          "reason": { "type": "string", "minLength": 5, "maxLength": 400 }
+          "max_score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 400
+          }
         }
       }
+    },
+    "coverage": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Share of in-scope domain weight that has pass/fail evidence."
+    },
+    "unassessed_domains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "out_of_scope_domains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
     }
   }
 }

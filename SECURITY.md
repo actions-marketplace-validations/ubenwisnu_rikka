@@ -29,6 +29,10 @@
 
 ## 3. Known Limitations
 
+- **Host-runner responsibilities (not enforced by this repository)**: Rikka ships reference guards, not an HTTP runner. The host MUST (a) call `scopeAllowsRequest()` before every request, (b) connect only to the returned `pinned_ips` (keeping the original hostname for TLS SNI/certificate verification) and disable automatic redirects, (c) generate `sessionNonce` with a CSPRNG and never reuse it across sessions, and (d) apply egress controls and rate limits. Network-level DNS-rebinding/redirect integration tests belong to the runner.
+- **Prompt-level rules are not security boundaries**: Markdown `RULES` labelled "immutable" can still be influenced by model context; critical controls live in the deterministic guards and schemas above.
+- **Heuristic scanners**: the Markdown prompt-injection scan in `tests/run-tests.py` is a heuristic detector, not a guarantee.
+
 1. **Not a Replacement for Dedicated Scanners or Accredited Human Auditors**: Formal compliance certifications (PCI DSS v4.0.1 QSA, ISO/IEC 27001 certification audits) require accredited human auditors.
 2. **HTTP `GET` Semantics Depend on Target Design**: Poorly designed legacy targets can mutate state on `GET`. Combine `mutating-tokens.json` with `probing_mode: "passive_only"` or `allowed_path_prefixes` on unfamiliar legacy systems.
 3. **Regex Redaction Is Defense-in-Depth**: Pattern and key redaction must always be paired with collector-side data minimization.

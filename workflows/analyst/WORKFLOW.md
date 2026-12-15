@@ -5,7 +5,7 @@ description: >
   regulatory mapping, and self-audit workflow for the Executive Analyst Agent (analyst).
 layer: workflow
 agent: analyst
-version: 1.2.1
+version: 1.2.2
 last_updated: 2026-12-15
 ---
 

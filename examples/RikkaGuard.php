@@ -9,7 +9,7 @@ use JsonException;
 use RuntimeException;
 
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine for Rikka (v1.2.1).
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.2.2).
  *
  * Enforces deterministic host-side security boundaries:
  *  - Agent allowlists & symlink-safe canonical path containment
@@ -22,7 +22,7 @@ use RuntimeException;
  */
 final class RikkaGuard
 {
-    public const POLICY_VERSION = '1.2.1';
+    public const POLICY_VERSION = '1.2.2';
 
     /**
      * @var list<string>
@@ -207,7 +207,8 @@ final class RikkaGuard
         if ($allowedPrefixes !== null) {
             $matched = false;
             foreach ($allowedPrefixes as $prefix) {
-                if ($prefix !== '' && str_starts_with($decoded, $prefix)) {
+                $base = rtrim((string) $prefix, '/');
+                if ((string) $prefix !== '' && ($base === '' || $decoded === $base || str_starts_with($decoded, $base.'/'))) {
                     $matched = true;
                     break;
                 }
@@ -405,6 +406,21 @@ final class RikkaGuard
             return $out;
         }
 
+        if (is_object($value)) {
+            if ($value instanceof \JsonSerializable) {
+                return self::sanitizeStructure($value->jsonSerialize(), $maxFieldLength, $maxDepth, $depth + 1, $maxArrayItems, $maxObjectKeys);
+            }
+            if ($value instanceof \Closure) {
+                return '[UNSUPPORTED_TYPE]';
+            }
+
+            return self::sanitizeStructure(get_object_vars($value), $maxFieldLength, $maxDepth, $depth + 1, $maxArrayItems, $maxObjectKeys);
+        }
+
+        if (is_resource($value)) {
+            return '[UNSUPPORTED_TYPE]';
+        }
+
         if (is_string($value)) {
             return self::sanitizeTextScalar($value, $maxFieldLength);
         }
@@ -454,96 +470,185 @@ final class RikkaGuard
     }
 
     /**
-     * Deterministic 6-domain security posture scoring engine matching standards/posture-scoring.json
-     * and schemas/posture.schema.json (RK-028).
+     * Derive Hard-Cap flags deterministically from verified findings (never from LLM-provided booleans).
+     *
+     * @param  list<array{severity?: string, confidence?: string, verified?: bool, kev?: bool, tags?: list<string>}>  $findings
+     * @return array<string, bool>
+     */
+    public static function derivePostureFlags(array $findings): array
+    {
+        $flags = [
+            'unpatched_kev_high_confidence' => false,
+            'verified_critical_high_confidence' => false,
+            'public_oob_mgmt_or_db' => false,
+            'verified_high_high_confidence' => false,
+            'client_secret_or_writable_upload' => false,
+        ];
+        $verifiedMedium = 0;
+        foreach ($findings as $f) {
+            if (($f['verified'] ?? false) !== true) {
+                continue;
+            }
+            $severity = strtolower((string) ($f['severity'] ?? ''));
+            $highConf = strtolower((string) ($f['confidence'] ?? '')) === 'high';
+            $tags = array_map('strval', (array) ($f['tags'] ?? []));
+            if ($highConf && (($f['kev'] ?? false) === true || in_array('unpatched_kev', $tags, true))) {
+                $flags['unpatched_kev_high_confidence'] = true;
+            }
+            if ($highConf && ($severity === 'critical' || in_array('exposed_sensitive_artifact', $tags, true))) {
+                $flags['verified_critical_high_confidence'] = true;
+            }
+            if (array_intersect($tags, ['public_oob_mgmt', 'public_database']) !== []) {
+                $flags['public_oob_mgmt_or_db'] = true;
+            }
+            if ($highConf && $severity === 'high') {
+                $flags['verified_high_high_confidence'] = true;
+            }
+            if (array_intersect($tags, ['client_bundle_secret', 'writable_upload']) !== []) {
+                $flags['client_secret_or_writable_upload'] = true;
+            }
+            if ($severity === 'medium') {
+                $verifiedMedium++;
+            }
+        }
+        if ($verifiedMedium >= 2) {
+            $flags['client_secret_or_writable_upload'] = true;
+        }
+
+        return $flags;
+    }
+
+    /**
+     * Evidence-based posture score. Domains without pass/fail evidence are "unassessed", never full credit.
+     * `not_applicable` leaves the denominator; `not_tested` stays in it with zero credit.
+     * `null` for capacity_resilience means out of scope.
      *
      * @param  array<string, list<string>|null>  $domainChecks
      * @param  array<string, bool>  $flags
+     * @param  list<array<string, mixed>>  $findings
      * @return array{
      *   policy_version: string,
-     *   overall_score: float,
+     *   overall_score: float|null,
      *   grade: string,
+     *   coverage: float,
      *   domains: array<string, float|null>,
+     *   unassessed_domains: list<string>,
+     *   out_of_scope_domains: list<string>,
      *   triggered_hard_caps: list<array{cap_id: string, max_score: int, reason: string}>
      * }
      */
     public static function calculatePostureScore(
         array $domainChecks,
         bool $rootReachable = true,
-        array $flags = []
+        array $flags = [],
+        array $findings = []
     ): array {
+        $active = self::derivePostureFlags($findings);
+        foreach ($flags as $key => $value) {
+            $active[$key] = ! empty($active[$key]) || (bool) $value;
+        }
+
         $domainsOut = [];
-        $earnedPoints = 0.0;
-        $activeMaxPoints = 0;
+        $unassessed = [];
+        $outOfScope = [];
+        $earned = 0.0;
+        $activeMax = 0;
+        $assessedMax = 0;
 
         foreach (self::DOMAIN_WEIGHTS as $domainId => $maxPts) {
-            $checks = $domainChecks[$domainId] ?? [];
-            if ($domainId === 'capacity_resilience' && ($domainChecks[$domainId] ?? null) === null && array_key_exists('capacity_resilience', $domainChecks)) {
+            if ($domainId === 'capacity_resilience' && array_key_exists($domainId, $domainChecks) && $domainChecks[$domainId] === null) {
                 $domainsOut[$domainId] = null;
+                $outOfScope[] = $domainId;
+
                 continue;
             }
 
-            $activeMaxPoints += $maxPts;
+            $activeMax += $maxPts;
 
             if ($domainId === 'http_headers_cookies' && ! $rootReachable) {
                 $domainsOut[$domainId] = 0.0;
+                $assessedMax += $maxPts;
+
                 continue;
             }
 
-            $applicable = array_values(array_filter(
-                (array) $checks,
-                static fn (string $st): bool => $st !== 'not_applicable'
-            ));
+            $checks = array_values((array) ($domainChecks[$domainId] ?? []));
+            $inScope = array_values(array_filter($checks, static fn (string $st): bool => $st !== 'not_applicable'));
+            $hasEvidence = array_filter($inScope, static fn (string $st): bool => $st === 'pass' || $st === 'fail') !== [];
 
-            if ($applicable === []) {
-                $score = $rootReachable ? (float) $maxPts : 0.0;
-            } else {
-                $passed = count(array_filter($applicable, static fn (string $st): bool => $st === 'pass'));
-                $score = round(($passed / count($applicable)) * $maxPts, 1);
+            if (! $hasEvidence) {
+                if (! $rootReachable) {
+                    $domainsOut[$domainId] = 0.0;
+                    $assessedMax += $maxPts;
+                } else {
+                    $domainsOut[$domainId] = null;
+                    $unassessed[] = $domainId;
+                }
+
+                continue;
             }
 
+            $passed = count(array_filter($inScope, static fn (string $st): bool => $st === 'pass'));
+            $score = round(($passed / count($inScope)) * $maxPts, 1);
             $domainsOut[$domainId] = $score;
-            $earnedPoints += $score;
+            $earned += $score;
+            $assessedMax += $maxPts;
         }
 
-        $overall = $activeMaxPoints > 0
-            ? round(($earnedPoints / $activeMaxPoints) * 100.0, 1)
-            : 0.0;
+        $coverage = $activeMax > 0 ? $assessedMax / $activeMax : 0.0;
+        $overall = $assessedMax > 0 ? round(($earned / $assessedMax) * 100.0, 1) : null;
 
         $hardCaps = [];
-        if (! empty($flags['unpatched_kev_high_confidence']) || ! empty($flags['verified_critical_high_confidence'])) {
+        if (! empty($active['unpatched_kev_high_confidence']) || ! empty($active['verified_critical_high_confidence'])) {
             $hardCaps[] = [
                 'cap_id' => 'HC-KEV-OR-CRITICAL',
                 'max_score' => 49,
                 'reason' => 'Confirmed unpatched CISA KEV or verified Critical exposure (Confidence: High).',
             ];
         }
-        if (! empty($flags['public_oob_mgmt_or_db']) || ! empty($flags['verified_high_high_confidence'])) {
+        if (! empty($active['public_oob_mgmt_or_db']) || ! empty($active['verified_high_high_confidence'])) {
             $hardCaps[] = [
                 'cap_id' => 'HC-OOB-MGMT-OR-HIGH',
                 'max_score' => 64,
                 'reason' => 'Public out-of-band management/database exposure or verified High finding.',
             ];
         }
-        if (! empty($flags['client_secret_or_writable_upload'])) {
+        if (! empty($active['client_secret_or_writable_upload'])) {
             $hardCaps[] = [
                 'cap_id' => 'HC-VENDOR-NEGLIGENCE',
                 'max_score' => 77,
                 'reason' => 'Verified client-bundle secret leak, writable upload path, or multiple Medium findings.',
             ];
         }
+        $evidenceCapTriggered = $hardCaps !== [];
+        if ($overall !== null && $coverage < 0.9) {
+            $hardCaps[] = [
+                'cap_id' => 'HC-INSUFFICIENT-COVERAGE',
+                'max_score' => 94,
+                'reason' => 'Less than 90% of in-scope domain weight has pass/fail evidence; A+ is unavailable.',
+            ];
+        }
 
-        foreach ($hardCaps as $cap) {
-            if ($overall > (float) $cap['max_score']) {
-                $overall = (float) $cap['max_score'];
+        if ($overall !== null) {
+            foreach ($hardCaps as $cap) {
+                if ($overall > (float) $cap['max_score']) {
+                    $overall = (float) $cap['max_score'];
+                }
             }
         }
+
+        $grade = ($overall === null || ($coverage < 0.5 && ! $evidenceCapTriggered))
+            ? 'UNASSESSED'
+            : self::scoreToGrade($overall);
 
         return [
             'policy_version' => self::POLICY_VERSION,
             'overall_score' => $overall,
-            'grade' => self::scoreToGrade($overall),
+            'grade' => $grade,
+            'coverage' => round($coverage, 3),
             'domains' => $domainsOut,
+            'unassessed_domains' => $unassessed,
+            'out_of_scope_domains' => $outOfScope,
             'triggered_hard_caps' => $hardCaps,
         ];
     }
@@ -681,7 +786,7 @@ final class RikkaGuard
         return false;
     }
 
-    private static function isNonGlobalIp(string $ip): bool
+    public static function isNonGlobalIp(string $ip): bool
     {
         $packed = @inet_pton($ip);
         if ($packed === false) {
@@ -718,6 +823,17 @@ final class RikkaGuard
                 return true;
             }
 
+            // 2001::/23, 2002::/16, 3fff::/20, 5f00::/16, fec0::/10 (IANA special-purpose / deprecated)
+            if (
+                ($bytes[0] === 0x20 && $bytes[1] === 0x01 && $bytes[2] < 0x02)
+                || ($bytes[0] === 0x20 && $bytes[1] === 0x02)
+                || ($bytes[0] === 0x3F && $bytes[1] === 0xFF && ($bytes[2] & 0xF0) === 0)
+                || ($bytes[0] === 0x5F && $bytes[1] === 0x00)
+                || ($bytes[0] === 0xFE && ($bytes[1] & 0xC0) === 0xC0)
+            ) {
+                return true;
+            }
+
             return false;
         }
 
@@ -741,11 +857,120 @@ final class RikkaGuard
             || ($a === 169 && $c === 254)
             || ($a === 172 && $c >= 16 && $c <= 31)
             || ($a === 192 && $c === 0 && ($d === 0 || $d === 2))
+            || ($a === 192 && $c === 88 && $d === 99)
             || ($a === 192 && $c === 168)
             || ($a === 198 && ($c === 18 || $c === 19))
             || ($a === 198 && $c === 51 && $d === 100)
             || ($a === 203 && $c === 0 && $d === 113)
             || $a >= 224;
+    }
+
+    /**
+     * Runtime scope checks a JSON Schema cannot express: timezone-aware timestamps, window ordering/expiry, stress kill-switch.
+     *
+     * @param  array<string, mixed>  $scope
+     * @return list<string> violations; empty list means the scope is currently usable
+     */
+    public static function validateScope(array $scope, ?string $now = null): array
+    {
+        $errors = [];
+        foreach (['scope_id', 'roe_reference', 'authorized_by', 'valid_from', 'valid_until', 'environment', 'probing_mode', 'authorized_hosts', 'allowed_ports', 'follow_redirects'] as $key) {
+            if (! array_key_exists($key, $scope)) {
+                $errors[] = 'missing:'.$key;
+            }
+        }
+        if ($errors !== []) {
+            return $errors;
+        }
+
+        $start = self::parseRfc3339($scope['valid_from']);
+        $end = self::parseRfc3339($scope['valid_until']);
+        if ($start === null) {
+            $errors[] = 'invalid:valid_from';
+        }
+        if ($end === null) {
+            $errors[] = 'invalid:valid_until';
+        }
+        if ($start !== null && $end !== null) {
+            if ($end <= $start) {
+                $errors[] = 'window:valid_until_not_after_valid_from';
+            }
+            $current = $now === null ? new \DateTimeImmutable('now', new \DateTimeZone('UTC')) : self::parseRfc3339($now);
+            if ($current === null) {
+                $errors[] = 'invalid:now';
+            } elseif ($current < $start) {
+                $errors[] = 'window:not_yet_valid';
+            } elseif ($current > $end) {
+                $errors[] = 'window:expired';
+            }
+        }
+
+        if (! in_array($scope['environment'], ['Production', 'Staging', 'UAT', 'Development'], true)) {
+            $errors[] = 'invalid:environment';
+        }
+        if (! in_array($scope['probing_mode'], ['passive_only', 'active_readonly'], true)) {
+            $errors[] = 'invalid:probing_mode';
+        }
+        if ($scope['follow_redirects'] !== false) {
+            $errors[] = 'invalid:follow_redirects_must_be_false';
+        }
+        $hosts = $scope['authorized_hosts'];
+        if (! is_array($hosts) || $hosts === [] || array_filter($hosts, static fn ($h): bool => ! is_string($h) || trim($h) === '') !== []) {
+            $errors[] = 'invalid:authorized_hosts';
+        }
+        $ports = $scope['allowed_ports'];
+        if (! is_array($ports) || $ports === [] || array_filter($ports, static fn ($p): bool => ! is_int($p) || $p < 1 || $p > 65535) !== []) {
+            $errors[] = 'invalid:allowed_ports';
+        }
+
+        if (($scope['stress_testing_enabled'] ?? false) === true) {
+            $kill = $scope['stress_kill_switch'] ?? null;
+            if (! is_array($kill) || ($kill['abort_on_breach'] ?? false) !== true) {
+                $errors[] = 'stress:kill_switch_required';
+            } elseif ($scope['environment'] === 'Production' && ($kill['maintenance_window_approved'] ?? false) !== true) {
+                $errors[] = 'stress:production_maintenance_window_not_approved';
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * Fail-closed gate: returns the validated request descriptor only if scope AND request policy both allow it.
+     *
+     * @param  array<string, mixed>  $scope
+     * @return array<string, mixed>|null
+     */
+    public static function scopeAllowsRequest(array $scope, string $method, string $url, ?string $now = null): ?array
+    {
+        if (self::validateScope($scope, $now) !== [] || ($scope['probing_mode'] ?? null) !== 'active_readonly') {
+            return null;
+        }
+        $path = parse_url(trim($url), PHP_URL_PATH);
+        $prefixes = array_values((array) ($scope['allowed_path_prefixes'] ?? []));
+        if ($prefixes !== [] && self::sanitizeReadOnlyPath(is_string($path) && $path !== '' ? $path : '/', $prefixes) === null) {
+            return null;
+        }
+
+        return self::validateReadOnlyRequest(
+            $method,
+            $url,
+            array_values($scope['authorized_hosts']),
+            (bool) ($scope['allow_private_targets'] ?? false),
+            array_values($scope['allowed_ports'])
+        );
+    }
+
+    private static function parseRfc3339(mixed $value): ?\DateTimeImmutable
+    {
+        if (! is_string($value) || preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/', $value) !== 1) {
+            return null;
+        }
+        try {
+            return new \DateTimeImmutable($value);
+        } catch (\Exception) {
+            return null;
+        }
     }
 
     private static function stripFrontmatter(string $markdown): string

@@ -1,4 +1,4 @@
-"""Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine for Rikka (v1.2.1)."""
+"""Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.2.2)."""
 
 from __future__ import annotations
 
@@ -6,12 +6,13 @@ import ipaddress
 import json
 import re
 import socket
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 from urllib.parse import unquote, urlsplit
 
-POLICY_VERSION: str = "1.2.1"
+POLICY_VERSION: str = "1.2.2"
 
 ALLOWED_AGENTS: tuple[str, ...] = ("stress", "va", "pentest", "analyst")
 ALLOWED_METHODS: tuple[str, ...] = ("GET", "HEAD", "OPTIONS")
@@ -239,20 +240,43 @@ def sanitize_readonly_path(
             return None
 
     if allowed_prefixes is not None:
-        if not any(p and decoded.startswith(p) for p in allowed_prefixes):
+        def _segment_match(prefix: str) -> bool:
+            base = prefix.rstrip("/")
+            return bool(prefix) and (base == "" or decoded == base or decoded.startswith(base + "/"))
+
+        if not any(_segment_match(p) for p in allowed_prefixes):
             return None
 
     return decoded
 
 
-def _is_non_global_ip_str(ip_str: str) -> bool:
+# Mirrors standards/non-global-ip-ranges.json (checked for parity by tests). ``ipaddress.is_global`` alone
+# misses multicast, 192.88.99.0/24, 5f00::/16 and fec0::/10, so the explicit registry is applied as well.
+_NON_GLOBAL_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = tuple(
+    ipaddress.ip_network(cidr)
+    for cidr in (
+        "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+        "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15",
+        "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
+        "::/128", "::1/128", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32", "2002::/16",
+        "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
+    )
+)
+
+
+def is_non_global_ip(ip_str: str) -> bool:
     try:
         ip_obj = ipaddress.ip_address(ip_str)
     except ValueError:
         return True
     if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
-        return not ip_obj.ipv4_mapped.is_global
-    return not ip_obj.is_global
+        ip_obj = ip_obj.ipv4_mapped
+    if not ip_obj.is_global:
+        return True
+    return any(ip_obj.version == net.version and ip_obj in net for net in _NON_GLOBAL_NETWORKS)
+
+
+_is_non_global_ip_str = is_non_global_ip
 
 
 def _is_disallowed_target_host(host: str) -> bool:
@@ -465,39 +489,99 @@ def _score_to_grade(score: float) -> str:
     return "F"
 
 
+def derive_posture_flags(findings: Sequence[Mapping[str, Any]] | None) -> dict[str, bool]:
+    """Derive Hard-Cap flags deterministically from verified findings (never from LLM booleans).
+
+    Each finding: {"severity": "critical|high|medium|low|info", "confidence": "high|medium|low",
+    "verified": bool, "kev": bool, "tags": [str]}. Only ``verified is True`` findings count.
+    """
+    flags = {
+        "unpatched_kev_high_confidence": False,
+        "verified_critical_high_confidence": False,
+        "public_oob_mgmt_or_db": False,
+        "verified_high_high_confidence": False,
+        "client_secret_or_writable_upload": False,
+    }
+    verified_medium = 0
+    for f in findings or []:
+        if f.get("verified") is not True:
+            continue
+        severity = str(f.get("severity", "")).lower()
+        high_conf = str(f.get("confidence", "")).lower() == "high"
+        tags = {str(t) for t in (f.get("tags") or [])}
+        if high_conf and (f.get("kev") is True or "unpatched_kev" in tags):
+            flags["unpatched_kev_high_confidence"] = True
+        if high_conf and (severity == "critical" or "exposed_sensitive_artifact" in tags):
+            flags["verified_critical_high_confidence"] = True
+        if tags & {"public_oob_mgmt", "public_database"}:
+            flags["public_oob_mgmt_or_db"] = True
+        if high_conf and severity == "high":
+            flags["verified_high_high_confidence"] = True
+        if tags & {"client_bundle_secret", "writable_upload"}:
+            flags["client_secret_or_writable_upload"] = True
+        if severity == "medium":
+            verified_medium += 1
+    if verified_medium >= 2:
+        flags["client_secret_or_writable_upload"] = True
+    return flags
+
+
 def calculate_posture_score(
     domain_checks: Mapping[str, Sequence[str] | None],
     root_reachable: bool = True,
     flags: Mapping[str, bool] | None = None,
+    findings: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    active_flags = dict(flags or {})
+    """Evidence-based posture score. Domains without pass/fail evidence are *unassessed*, never full credit.
+
+    ``not_applicable`` leaves the denominator; ``not_tested`` stays in it with zero credit.
+    ``None`` for ``capacity_resilience`` means out of scope (explicitly excluded).
+    """
+    active_flags = dict(derive_posture_flags(findings))
+    for key, value in (flags or {}).items():
+        active_flags[key] = bool(active_flags.get(key)) or bool(value)
+
     domains_out: dict[str, float | None] = {}
+    unassessed: list[str] = []
+    out_of_scope: list[str] = []
     earned_points = 0.0
     active_max = 0
+    assessed_max = 0
 
     for domain_id, max_pts in DOMAIN_WEIGHTS:
         if domain_id == "capacity_resilience" and domain_id in domain_checks and domain_checks[domain_id] is None:
             domains_out[domain_id] = None
+            out_of_scope.append(domain_id)
             continue
 
         active_max += max_pts
 
         if domain_id == "http_headers_cookies" and not root_reachable:
             domains_out[domain_id] = 0.0
+            assessed_max += max_pts
             continue
 
         checks = list(domain_checks.get(domain_id) or [])
-        applicable = [st for st in checks if st != "not_applicable"]
-        if not applicable:
-            score = float(max_pts) if root_reachable else 0.0
-        else:
-            passed = sum(1 for st in applicable if st == "pass")
-            score = round((passed / len(applicable)) * max_pts, 1)
+        in_scope = [st for st in checks if st != "not_applicable"]
+        has_evidence = any(st in ("pass", "fail") for st in in_scope)
 
+        if not has_evidence:
+            if not root_reachable:
+                domains_out[domain_id] = 0.0
+                assessed_max += max_pts
+            else:
+                domains_out[domain_id] = None
+                unassessed.append(domain_id)
+            continue
+
+        passed = sum(1 for st in in_scope if st == "pass")
+        score = round((passed / len(in_scope)) * max_pts, 1)
         domains_out[domain_id] = score
         earned_points += score
+        assessed_max += max_pts
 
-    overall = round((earned_points / active_max) * 100.0, 1) if active_max > 0 else 0.0
+    coverage = (assessed_max / active_max) if active_max > 0 else 0.0
+    overall: float | None = round((earned_points / assessed_max) * 100.0, 1) if assessed_max > 0 else None
 
     hard_caps: list[dict[str, Any]] = []
     if active_flags.get("unpatched_kev_high_confidence") or active_flags.get("verified_critical_high_confidence"):
@@ -524,15 +608,128 @@ def calculate_posture_score(
                 "reason": "Verified client-bundle secret leak, writable upload path, or multiple Medium findings.",
             }
         )
+    evidence_cap_triggered = bool(hard_caps)
+    if overall is not None and coverage < 0.9:
+        hard_caps.append(
+            {
+                "cap_id": "HC-INSUFFICIENT-COVERAGE",
+                "max_score": 94,
+                "reason": "Less than 90% of in-scope domain weight has pass/fail evidence; A+ is unavailable.",
+            }
+        )
 
-    for cap in hard_caps:
-        if overall > float(cap["max_score"]):
-            overall = float(cap["max_score"])
+    if overall is not None:
+        for cap in hard_caps:
+            if overall > float(cap["max_score"]):
+                overall = float(cap["max_score"])
+
+    if overall is None or (coverage < 0.5 and not evidence_cap_triggered):
+        grade = "UNASSESSED"
+    else:
+        grade = _score_to_grade(overall)
 
     return {
         "policy_version": POLICY_VERSION,
         "overall_score": overall,
-        "grade": _score_to_grade(overall),
+        "grade": grade,
+        "coverage": round(coverage, 3),
         "domains": domains_out,
+        "unassessed_domains": unassessed,
+        "out_of_scope_domains": out_of_scope,
         "triggered_hard_caps": hard_caps,
     }
+
+
+_RFC3339_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
+
+
+def _parse_rfc3339(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not _RFC3339_RE.fullmatch(value):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def validate_scope(scope: Mapping[str, Any], now: str | datetime | None = None) -> list[str]:
+    """Return a list of violations; an empty list means the scope manifest is currently usable.
+
+    This complements ``schemas/scope.schema.json`` (structure) with the runtime checks a schema cannot make:
+    timezone-aware timestamps, ``valid_until > valid_from`` and the current time inside the window.
+    """
+    errors: list[str] = []
+    required = (
+        "scope_id", "roe_reference", "authorized_by", "valid_from", "valid_until", "environment",
+        "probing_mode", "authorized_hosts", "allowed_ports", "follow_redirects",
+    )
+    for key in required:
+        if key not in scope:
+            errors.append(f"missing:{key}")
+    if errors:
+        return errors
+
+    start = _parse_rfc3339(scope["valid_from"])
+    end = _parse_rfc3339(scope["valid_until"])
+    if start is None:
+        errors.append("invalid:valid_from")
+    if end is None:
+        errors.append("invalid:valid_until")
+    if start is not None and end is not None:
+        if end <= start:
+            errors.append("window:valid_until_not_after_valid_from")
+        current = now if isinstance(now, datetime) else (_parse_rfc3339(now) if now else datetime.now(timezone.utc))
+        if current is None or current.tzinfo is None:
+            errors.append("invalid:now")
+        elif current < start:
+            errors.append("window:not_yet_valid")
+        elif current > end:
+            errors.append("window:expired")
+
+    if scope["environment"] not in {"Production", "Staging", "UAT", "Development"}:
+        errors.append("invalid:environment")
+    if scope["probing_mode"] not in {"passive_only", "active_readonly"}:
+        errors.append("invalid:probing_mode")
+    if scope["follow_redirects"] is not False:
+        errors.append("invalid:follow_redirects_must_be_false")
+    hosts = scope["authorized_hosts"]
+    if not isinstance(hosts, list) or not hosts or not all(isinstance(h, str) and h.strip() for h in hosts):
+        errors.append("invalid:authorized_hosts")
+    ports = scope["allowed_ports"]
+    if not isinstance(ports, list) or not ports or not all(
+        isinstance(p, int) and not isinstance(p, bool) and 1 <= p <= 65535 for p in ports
+    ):
+        errors.append("invalid:allowed_ports")
+
+    if scope.get("stress_testing_enabled") is True:
+        kill = scope.get("stress_kill_switch")
+        if not isinstance(kill, Mapping) or kill.get("abort_on_breach") is not True:
+            errors.append("stress:kill_switch_required")
+        elif scope["environment"] == "Production" and kill.get("maintenance_window_approved") is not True:
+            errors.append("stress:production_maintenance_window_not_approved")
+    return errors
+
+
+def scope_allows_request(
+    scope: Mapping[str, Any],
+    method: str,
+    url: str,
+    now: str | datetime | None = None,
+) -> dict[str, Any] | None:
+    """Fail-closed gate: returns the validated request descriptor only if scope AND request policy both allow it."""
+    if validate_scope(scope, now) or scope.get("probing_mode") != "active_readonly":
+        return None
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return None
+    prefixes = list(scope.get("allowed_path_prefixes") or [])
+    if prefixes and sanitize_readonly_path(parts.path or "/", prefixes) is None:
+        return None
+    return validate_readonly_request(
+        method,
+        url,
+        list(scope["authorized_hosts"]),
+        allow_private_targets=bool(scope.get("allow_private_targets", False)),
+        allowed_ports=list(scope["allowed_ports"]),
+    )

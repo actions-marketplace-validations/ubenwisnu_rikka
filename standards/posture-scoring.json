@@ -1,17 +1,53 @@
 {
   "standard": "Rikka Weighted 6-Domain Security Posture Scoring Specification",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "scale": {
     "min_score": 0,
     "max_score": 100
   },
   "grades": [
-    { "grade": "A+", "min_score": 95, "max_score": 100, "meaning": "Hardened architecture; zero verified High/Critical findings, strong active controls, and clean supply-chain hygiene." },
-    { "grade": "A", "min_score": 88, "max_score": 94, "meaning": "Strong posture; minor low-risk hardening notes only." },
-    { "grade": "B", "min_score": 78, "max_score": 87, "meaning": "Acceptable baseline with moderate configuration or defense-in-depth gaps." },
-    { "grade": "C", "min_score": 65, "max_score": 77, "meaning": "Material security or resilience weaknesses requiring scheduled remediation." },
-    { "grade": "D", "min_score": 50, "max_score": 64, "meaning": "Elevated exposure; high-severity weaknesses or hard-cap condition triggered." },
-    { "grade": "F", "min_score": 0, "max_score": 49, "meaning": "Critical exposure; active CISA KEV vulnerability, exposed credentials/admin console, or severe systemic failure." }
+    {
+      "grade": "A+",
+      "min_score": 95,
+      "max_score": 100,
+      "meaning": "Hardened architecture; zero verified High/Critical findings, strong active controls, and clean supply-chain hygiene."
+    },
+    {
+      "grade": "A",
+      "min_score": 88,
+      "max_score": 94,
+      "meaning": "Strong posture; minor low-risk hardening notes only."
+    },
+    {
+      "grade": "B",
+      "min_score": 78,
+      "max_score": 87,
+      "meaning": "Acceptable baseline with moderate configuration or defense-in-depth gaps."
+    },
+    {
+      "grade": "C",
+      "min_score": 65,
+      "max_score": 77,
+      "meaning": "Material security or resilience weaknesses requiring scheduled remediation."
+    },
+    {
+      "grade": "D",
+      "min_score": 50,
+      "max_score": 64,
+      "meaning": "Elevated exposure; high-severity weaknesses or hard-cap condition triggered."
+    },
+    {
+      "grade": "F",
+      "min_score": 0,
+      "max_score": 49,
+      "meaning": "Critical exposure; active CISA KEV vulnerability, exposed credentials/admin console, or severe systemic failure."
+    },
+    {
+      "grade": "UNASSESSED",
+      "min_score": null,
+      "max_score": null,
+      "meaning": "Less than 50% of in-scope domain weight has pass/fail evidence (and no evidence-based hard cap fired). The score is indicative only; do not report it as a security grade."
+    }
   ],
   "domains": [
     {
@@ -92,6 +128,25 @@
       "max_score": 77,
       "max_grade": "C",
       "trigger": "Verified production client-bundle secret leak (CWE-798), writable public upload directory (CWE-434), or >=2 verified Medium findings."
+    },
+    {
+      "cap_id": "HC-INSUFFICIENT-COVERAGE",
+      "max_score": 94,
+      "max_grade": "A",
+      "trigger": "Less than 90% of in-scope domain weight has pass/fail evidence."
     }
-  ]
+  ],
+  "evidence_rules": {
+    "check_statuses": {
+      "pass": "Verified control present; earns credit.",
+      "fail": "Verified control absent; no credit.",
+      "not_applicable": "Removed from the denominator.",
+      "not_tested": "Stays in the denominator with zero credit."
+    },
+    "unassessed_domain": "A domain with no pass/fail evidence is unassessed: it is excluded from the score, reported as null in domains[] and listed in unassessed_domains[]. An empty list is never treated as full marks. Exception: if the root is unreachable, evidence-less domains score 0.",
+    "out_of_scope_domain": "capacity_resilience = null means Stress Testing is out of scope and is excluded from both numerator and coverage denominator.",
+    "coverage": "coverage = assessed domain weight / in-scope domain weight.",
+    "coverage_effect": "coverage < 0.9 adds HC-INSUFFICIENT-COVERAGE (max 94, so A+ is unavailable). coverage < 0.5 without an evidence-based hard cap gives grade UNASSESSED. No assessed domain gives overall_score = null.",
+    "flag_derivation": "Hard-cap flags are derived by derivePostureFlags()/derive_posture_flags() from findings with verified === true. LLM-supplied booleans may only add caps, never remove them. Tags: unpatched_kev, exposed_sensitive_artifact, public_oob_mgmt, public_database, client_bundle_secret, writable_upload. Two or more verified Medium findings trigger HC-VENDOR-NEGLIGENCE."
+  }
 }

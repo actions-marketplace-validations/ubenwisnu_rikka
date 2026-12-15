@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/ubenwisnu/rikka/schemas/scope.schema.json",
   "title": "Rikka Machine-Readable Authorization & Rules of Engagement (RoE) Scope Manifest",
-  "description": "Machine-enforceable target authorization, network boundary, and stress kill-switch contract consumed by deterministic host runners prior to any assessment.",
+  "description": "Machine-enforceable target authorization, network boundary, and stress kill-switch contract consumed by deterministic host runners prior to any assessment. The JSON Schema checks structure; time-window ordering/expiry and request enforcement are performed by validateScope()/scopeAllowsRequest() in the reference guards.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -36,20 +36,34 @@
     "valid_from": {
       "type": "string",
       "minLength": 10,
-      "maxLength": 40
+      "maxLength": 40,
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "RFC 3339 date-time WITH explicit timezone. Host runners must reject naive timestamps, expired scopes and valid_until <= valid_from (see validateScope())."
     },
     "valid_until": {
       "type": "string",
       "minLength": 10,
-      "maxLength": 40
+      "maxLength": 40,
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "RFC 3339 date-time WITH explicit timezone. Host runners must reject naive timestamps, expired scopes and valid_until <= valid_from (see validateScope())."
     },
     "environment": {
       "type": "string",
-      "enum": ["Production", "Staging", "UAT", "Development"]
+      "enum": [
+        "Production",
+        "Staging",
+        "UAT",
+        "Development"
+      ]
     },
     "probing_mode": {
       "type": "string",
-      "enum": ["passive_only", "active_readonly"]
+      "enum": [
+        "passive_only",
+        "active_readonly"
+      ]
     },
     "authorized_hosts": {
       "type": "array",
@@ -94,13 +108,87 @@
     "stress_kill_switch": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["abort_on_breach", "max_5xx_ratio", "max_p99_ms"],
+      "required": [
+        "abort_on_breach",
+        "max_5xx_ratio",
+        "max_p99_ms"
+      ],
       "properties": {
-        "abort_on_breach": { "type": "boolean", "const": true },
-        "max_5xx_ratio": { "type": "number", "minimum": 0.001, "maximum": 0.5 },
-        "max_p99_ms": { "type": "integer", "minimum": 100, "maximum": 60000 },
-        "maintenance_window_approved": { "type": "boolean" }
+        "abort_on_breach": {
+          "type": "boolean",
+          "const": true
+        },
+        "max_5xx_ratio": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 0.5
+        },
+        "max_p99_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "maintenance_window_approved": {
+          "type": "boolean"
+        }
+      }
+    },
+    "stress_testing_enabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, stress_kill_switch is mandatory; on Production maintenance_window_approved must be true."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "stress_testing_enabled"
+        ],
+        "properties": {
+          "stress_testing_enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "stress_kill_switch"
+        ]
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "stress_testing_enabled",
+          "environment"
+        ],
+        "properties": {
+          "stress_testing_enabled": {
+            "const": true
+          },
+          "environment": {
+            "const": "Production"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "stress_kill_switch"
+        ],
+        "properties": {
+          "stress_kill_switch": {
+            "required": [
+              "maintenance_window_approved"
+            ],
+            "properties": {
+              "maintenance_window_approved": {
+                "const": true
+              }
+            }
+          }
+        }
       }
     }
-  }
+  ]
 }

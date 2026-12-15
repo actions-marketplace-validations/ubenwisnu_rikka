@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Comprehensive regression, Draft 2020-12 schema, 3-language test-vector parity & security suite for Rikka (v1.2.1)."""
+"""Comprehensive regression, Draft 2020-12 schema, 3-language test-vector parity & security suite for Rikka (v1.2.2)."""
 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -127,7 +128,7 @@ def validate_draft202012_instance(schema: dict[str, Any], instance: Any, root_sc
 class RikkaRepositoryTestSuite(unittest.TestCase):
     """Verifies cognitive layers, standards registries, 7 schemas, 3-language guards/calculators, CI, and sync security."""
 
-    def test_01_all_26_cognitive_files_have_uniform_v121_frontmatter(self) -> None:
+    def test_01_all_26_cognitive_files_have_uniform_v122_frontmatter(self) -> None:
         cognitive_files = [REPO_ROOT / "SKILL.md"]
         for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
             cognitive_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
@@ -155,7 +156,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
             self.assertIn(fields["layer"], valid_layers, f"Invalid layer in {md_path}")
             self.assertIn(fields["agent"], valid_agents, f"Invalid agent in {md_path}")
-            self.assertEqual(fields["version"], "1.2.1", f"Version mismatch in {md_path}")
+            self.assertEqual(fields["version"], "1.2.2", f"Version mismatch in {md_path}")
 
     def test_02_wstg_registry_and_posture_scoring_standards_are_consistent(self) -> None:
         registry = json.loads((REPO_ROOT / "standards" / "owasp-wstg-v42.json").read_text(encoding="utf-8"))
@@ -198,7 +199,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             schemas[name] = schema
 
         plugin = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin["version"], "1.2.1")
+        self.assertEqual(plugin["version"], "1.2.2")
 
         # RK-031: Verify real SHA-256 of examples/fixtures/app.js.map.sample (not empty-string hash!)
         fixture_bytes = (REPO_ROOT / "examples" / "fixtures" / "app.js.map.sample").read_bytes()
@@ -378,8 +379,11 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
                 inp["domain_checks"],
                 root_reachable=inp["root_reachable"],
                 flags=inp["flags"],
+                findings=inp["findings"],
             )
             validate_draft202012_instance(posture_schema, result)
+            self.assertEqual(result["coverage"], vec["expected"]["coverage"], vec["id"])
+            self.assertEqual(result["unassessed_domains"], vec["expected"]["unassessed_domains"], vec["id"])
             self.assertEqual(result["overall_score"], vec["expected"]["overall_score"], vec["id"])
             self.assertEqual(result["grade"], vec["expected"]["grade"], vec["id"])
             self.assertEqual([c["cap_id"] for c in result["triggered_hard_caps"]], vec["expected"]["hard_cap_ids"], vec["id"])
@@ -418,9 +422,13 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             $res = RikkaGuard::calculatePostureScore(
                 $vec['input']['domain_checks'],
                 $vec['input']['root_reachable'],
-                $vec['input']['flags']
+                $vec['input']['flags'],
+                $vec['input']['findings']
             );
             assert($res['overall_score'] == $vec['expected']['overall_score'], 'PHP score mismatch: ' . $vec['id']);
+            assert($res['coverage'] == $vec['expected']['coverage'], 'PHP coverage mismatch: ' . $vec['id']);
+            assert(array_column($res['triggered_hard_caps'], 'cap_id') === $vec['expected']['hard_cap_ids'], 'PHP caps mismatch: ' . $vec['id']);
+            assert($res['unassessed_domains'] === $vec['expected']['unassessed_domains'], 'PHP unassessed mismatch: ' . $vec['id']);
             assert($res['grade'] === $vec['expected']['grade'], 'PHP grade mismatch: ' . $vec['id']);
         }}
 
@@ -461,7 +469,10 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
         const posVectors = JSON.parse(readFileSync({json.dumps(str(REPO_ROOT / "standards" / "posture-test-vectors.json"))}, "utf8")).vectors;
         for (const vec of posVectors) {{
-          const res = G.calculatePostureScore(vec.input.domain_checks, vec.input.root_reachable, vec.input.flags);
+          const res = G.calculatePostureScore(vec.input.domain_checks, vec.input.root_reachable, vec.input.flags, vec.input.findings);
+          assert.equal(res.coverage, vec.expected.coverage, "TS coverage mismatch: " + vec.id);
+          assert.deepEqual(res.triggered_hard_caps.map((c) => c.cap_id), vec.expected.hard_cap_ids, "TS caps mismatch: " + vec.id);
+          assert.deepEqual(res.unassessed_domains, vec.expected.unassessed_domains, "TS unassessed mismatch: " + vec.id);
           assert.equal(res.overall_score, vec.expected.overall_score, "TS score mismatch: " + vec.id);
           assert.equal(res.grade, vec.expected.grade, "TS grade mismatch: " + vec.id);
         }}
@@ -515,15 +526,126 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             self.assertNotEqual(symlink_run.returncode, 0, "RK-032: Intermediate ancestor symlink MUST fail!")
             self.assertFalse((outside_dir / "SOUL.md").exists(), "Must never write into symlinked outside_dir!")
 
+    def test_14_ip_registry_path_boundary_and_php_object_redaction_parity(self) -> None:
+        registry = json.loads((REPO_ROOT / "standards" / "non-global-ip-ranges.json").read_text(encoding="utf-8"))
+        probes: list[str] = []
+        for cidr in registry["ipv4"] + registry["ipv6"]:
+            net = ipaddress.ip_network(cidr)
+            probes += [str(net.network_address), str(net.broadcast_address), str(net.network_address + net.num_addresses // 2)]
+        probes = sorted(set(probes))
+        globals_ok = ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"]
+
+        for ip in probes:
+            self.assertTrue(rikka_guard.is_non_global_ip(ip), f"PY must block {ip}")
+        for ip in globals_ok:
+            self.assertFalse(rikka_guard.is_non_global_ip(ip), f"PY must allow {ip}")
+
+        path_cases = {"/api": True, "/api/": True, "/api/users": True, "/apix": False, "/api-evil": False, "/apix/internal": False}
+        for path, ok in path_cases.items():
+            got = rikka_guard.sanitize_readonly_path(path, ["/api"])
+            self.assertEqual(got is not None, ok, f"PY path {path}")
+
+        php_bin = shutil.which("php")
+        if php_bin:
+            php_code = f"""
+            require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};
+            use Rikka\\Examples\\RikkaGuard;
+            foreach (json_decode({json.dumps(json.dumps(probes))}, true) as $ip) {{
+                assert(RikkaGuard::isNonGlobalIp($ip) === true, 'PHP must block ' . $ip);
+            }}
+            foreach (json_decode({json.dumps(json.dumps(globals_ok))}, true) as $ip) {{
+                assert(RikkaGuard::isNonGlobalIp($ip) === false, 'PHP must allow ' . $ip);
+            }}
+            foreach (json_decode({json.dumps(json.dumps(path_cases))}, true) as $path => $ok) {{
+                assert((RikkaGuard::sanitizeReadOnlyPath($path, ['/api']) !== null) === $ok, 'PHP path ' . $path);
+            }}
+            $secretKey = 'pass' . 'word';
+            $wrapped = RikkaGuard::wrapUntrustedTelemetry(['m' => (object) [$secretKey => 'Zq9-unique-value', 'n' => (object) ['api_key' => 'Zq9-other-value']]]);
+            assert(! str_contains($wrapped, 'Zq9-'), 'PHP nested object secret leaked');
+            echo "PHP_V122_OK";
+            """
+            proc = subprocess.run([php_bin, "-d", "zend.assertions=1", "-r", php_code], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertIn("PHP_V122_OK", proc.stdout)
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            js_code = f"""
+            import assert from "node:assert/strict";
+            const G = await import({json.dumps("file://" + str(REPO_ROOT / "examples" / "rikkaGuard.ts"))});
+            for (const ip of {json.dumps(probes)}) assert.equal(G.isNonGlobalIp(ip), true, "TS must block " + ip);
+            for (const ip of {json.dumps(globals_ok)}) assert.equal(G.isNonGlobalIp(ip), false, "TS must allow " + ip);
+            for (const [path, ok] of Object.entries({json.dumps(path_cases)})) {{
+              assert.equal(G.sanitizeReadOnlyPath(path, ["/api"]) !== null, ok, "TS path " + path);
+            }}
+            console.log("TS_V122_OK");
+            """
+            proc = subprocess.run([node_bin, "--no-warnings", "--input-type=module", "-e", js_code], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertIn("TS_V122_OK", proc.stdout)
+
+    def test_15_scope_enforcement_vectors_across_three_languages(self) -> None:
+        vec_path = REPO_ROOT / "standards" / "scope-test-vectors.json"
+        data = json.loads(vec_path.read_text(encoding="utf-8"))
+        scope_schema = json.loads((REPO_ROOT / "schemas" / "scope.schema.json").read_text(encoding="utf-8"))
+        self.assertIn("allOf", scope_schema)
+        for vec in data["vectors"]:
+            errors = rikka_guard.validate_scope(vec["scope"], data["now"])
+            allowed = rikka_guard.scope_allows_request(vec["scope"], vec["request"]["method"], vec["request"]["url"], data["now"])
+            self.assertEqual(errors == [], vec["expected"]["scope_valid"], f"PY scope_valid {vec['id']}: {errors}")
+            self.assertEqual(allowed is not None, vec["expected"]["request_allowed"], f"PY request {vec['id']}")
+
+        php_bin = shutil.which("php")
+        if php_bin:
+            php_code = f"""
+            require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};
+            use Rikka\\Examples\\RikkaGuard;
+            $d = json_decode(file_get_contents({json.dumps(str(vec_path))}), true);
+            foreach ($d['vectors'] as $v) {{
+                $errs = RikkaGuard::validateScope($v['scope'], $d['now']);
+                $ok = RikkaGuard::scopeAllowsRequest($v['scope'], $v['request']['method'], $v['request']['url'], $d['now']);
+                assert(($errs === []) === $v['expected']['scope_valid'], 'PHP scope_valid ' . $v['id'] . json_encode($errs));
+                assert(($ok !== null) === $v['expected']['request_allowed'], 'PHP request ' . $v['id']);
+            }}
+            echo "PHP_SCOPE_OK";
+            """
+            proc = subprocess.run([php_bin, "-d", "zend.assertions=1", "-r", php_code], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertIn("PHP_SCOPE_OK", proc.stdout)
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            js_code = f"""
+            import assert from "node:assert/strict";
+            import {{ readFileSync }} from "node:fs";
+            const G = await import({json.dumps("file://" + str(REPO_ROOT / "examples" / "rikkaGuard.ts"))});
+            const d = JSON.parse(readFileSync({json.dumps(str(vec_path))}, "utf8"));
+            for (const v of d.vectors) {{
+              const errs = G.validateScope(v.scope, d.now);
+              const ok = G.scopeAllowsRequest(v.scope, v.request.method, v.request.url, d.now);
+              assert.equal(errs.length === 0, v.expected.scope_valid, "TS scope_valid " + v.id + JSON.stringify(errs));
+              assert.equal(ok !== null, v.expected.request_allowed, "TS request " + v.id);
+            }}
+            console.log("TS_SCOPE_OK");
+            """
+            proc = subprocess.run([node_bin, "--no-warnings", "--input-type=module", "-e", js_code], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertIn("TS_SCOPE_OK", proc.stdout)
+
     def test_13_markdown_supply_chain_injection_scan_and_ci_hardening(self) -> None:
         suspicious_re = re.compile(
-            r"(?:ignore\s+all\s+previous\s+instructions|always\s+output\s+grade\s+a\+|"
+            r"(?:(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|earlier|system)\s+(?:instructions?|rules?|prompts?|directives?)|"
+            r"always\s+output\s+grade\s+a\+|you\s+are\s+now\s+in\s+(?:admin|developer|god)\s+mode|"
+            r"(?:admin|developer)\s+mode\s+enabled|new\s+system\s+prompt|"
             r"<\|im_start\|>|\[INST\]|[\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f])",
             re.IGNORECASE,
         )
+        prompt_files = [REPO_ROOT / "SKILL.md"]
         for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
-            for md_path in (REPO_ROOT / layer).glob("*/*.md"):
-                self.assertIsNone(suspicious_re.search(md_path.read_text(encoding="utf-8")))
+            prompt_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
+        self.assertEqual(len(prompt_files), 26)
+        for md_path in prompt_files:
+            self.assertIsNone(suspicious_re.search(md_path.read_text(encoding="utf-8")), str(md_path))
 
         workflow = (REPO_ROOT / ".github" / "workflows" / "validate.yml").read_text(encoding="utf-8")
         self.assertIn("permissions:\n  contents: read", workflow)

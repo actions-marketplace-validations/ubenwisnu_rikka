@@ -6,6 +6,25 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
+## [1.2.2] - 2026-12-15
+
+### Diperbaiki (dari review independen ChatGPT & GLM atas v1.2.1)
+- **Skor postur berbasis bukti (RK-036)**: domain tanpa bukti `pass`/`fail` kini *unassessed* (`null`, dikeluarkan dari skor) — daftar kosong tidak lagi bernilai penuh. Ditambahkan `coverage`, `unassessed_domains[]`, `out_of_scope_domains[]`, `grade: "UNASSESSED"` (cakupan < 50% tanpa *hard-cap* berbasis bukti), dan *hard-cap* `HC-INSUFFICIENT-COVERAGE` (cakupan < 90% ⇒ maks 94, A+ tidak tersedia). `not_tested` tetap di penyebut tanpa kredit. `overall_score` bernilai `null` bila tidak ada domain yang dinilai.
+- **Hard-cap diturunkan dari temuan terverifikasi (RK-037)**: `derivePostureFlags()` / `derive_posture_flags()` menghitung flag hanya dari temuan `verified === true` (KEV, Critical/High ber-*Confidence: High*, ≥2 Medium terverifikasi, tag `exposed_sensitive_artifact` / `public_oob_mgmt` / `public_database` / `client_bundle_secret` / `writable_upload`). Boolean dari LLM hanya dapat menambah *cap*, tidak menghapusnya.
+- **Redaksi objek bersarang PHP (RK-038)**: `sanitizeStructure()` kini menormalkan `stdClass`/`JsonSerializable`, sehingga `password`/`api_key` di dalam objek bersarang ikut diredaksi (sebelumnya lolos ke `json_encode`).
+- **Batas segmen pada `allowed_path_prefixes` (RK-039)**: `/api` tidak lagi meloloskan `/apix` atau `/api-evil` (3 bahasa).
+- **Registri IP non-global kanonik (RK-035)**: `standards/non-global-ip-ranges.json` + pengujian berbasis data lintas bahasa. Menutup celah nyata: `192.88.99.0/24`, `2001::/23` (termasuk `2001:2::/48`), `2002::/16`, `3fff::/20`, `5f00::/16`, `fec0::/10`, dan multicast `224.0.0.0/4`/`ff00::/8` pada Python (`ipaddress.is_global` meloloskannya).
+- **Penegakan scope (RK-033)**: `validateScope()` / `validate_scope()` + `scopeAllowsRequest()` / `scope_allows_request()` (gerbang *fail-closed*: jendela waktu ber-timezone, `valid_until > valid_from`, tidak kedaluwarsa, `probing_mode`, host, port, prefiks path, *kill-switch*). Vektor di `standards/scope-test-vectors.json`. Skema `scope.schema.json`: `format: date-time` + pola RFC 3339 ber-zona waktu, `stress_testing_enabled` yang mewajibkan `stress_kill_switch`, dan `maintenance_window_approved: true` pada Production.
+- **Installer (RK-042)**: berkas sementara dibuat dengan `mktemp` (nama tak dapat ditebak) di direktori yang sudah diverifikasi, diperiksa ulang terhadap *symlink*, lalu dipindah atomik.
+- **Pemindaian injeksi prompt (RK-041)**: mencakup `SKILL.md` akar (26 berkas) dan pola sinonim (`disregard`/`forget`/`override … instructions`, *admin mode*, `new system prompt`).
+
+### Klarifikasi Klaim (kejujuran dokumentasi)
+- DNS *pinning* (RK-034/040): guard hanya **mengembalikan** `pinned_ips`; **klien HTTP host wajib** terhubung ke IP tersebut (dengan hostname asli untuk SNI/verifikasi sertifikat) dan menonaktifkan redirect. Rikka tidak menyertakan klien HTTP; uji integrasi jaringan adalah tanggung jawab runner.
+- Estimasi token pada README adalah **estimasi** (≈4 karakter/token), bukan pengukuran tokenizer.
+- `sessionNonce` hanya divalidasi formatnya; pemanggil **wajib** membuatnya dengan CSPRNG dan tidak memakainya ulang lintas sesi.
+
+---
+
 ## [1.2.1] - 2026-12-15
 
 ### Ditambahkan

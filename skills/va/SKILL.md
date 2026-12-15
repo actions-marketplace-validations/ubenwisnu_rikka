@@ -6,7 +6,7 @@ description: >
   OS-distro backport confidence grading, client-side supply-chain hygiene, RPKI, and Post-Quantum TLS.
 layer: skill
 agent: va
-version: 1.2.1
+version: 1.2.2
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-15

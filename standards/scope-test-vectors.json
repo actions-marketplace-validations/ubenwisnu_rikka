@@ -1,0 +1,394 @@
+{
+  "standard": "Rikka Scope Enforcement Test Vectors",
+  "version": "1.2.2",
+  "now": "2026-06-15T00:00:00Z",
+  "vectors": [
+    {
+      "id": "SCOPE-01-VALID-ALLOWED",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00Z",
+        "valid_until": "2026-06-30T23:59:59Z",
+        "environment": "Staging",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://app.example.com/api/users"
+      },
+      "expected": {
+        "scope_valid": true,
+        "request_allowed": true
+      }
+    },
+    {
+      "id": "SCOPE-02-EXPIRED",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00Z",
+        "valid_until": "2026-06-10T00:00:00Z",
+        "environment": "Staging",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://app.example.com/api/users"
+      },
+      "expected": {
+        "scope_valid": false,
+        "request_allowed": false
+      }
+    },
+    {
+      "id": "SCOPE-03-UNTIL-BEFORE-FROM",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-30T00:00:00Z",
+        "valid_until": "2026-06-01T00:00:00Z",
+        "environment": "Staging",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://app.example.com/api/users"
+      },
+      "expected": {
+        "scope_valid": false,
+        "request_allowed": false
+      }
+    },
+    {
+      "id": "SCOPE-04-PASSIVE-ONLY-BLOCKS-ACTIVE",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00Z",
+        "valid_until": "2026-06-30T23:59:59Z",
+        "environment": "Staging",
+        "probing_mode": "passive_only",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://app.example.com/api/users"
+      },
+      "expected": {
+        "scope_valid": true,
+        "request_allowed": false
+      }
+    },
+    {
+      "id": "SCOPE-05-PATH-PREFIX-BOUNDARY",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00Z",
+        "valid_until": "2026-06-30T23:59:59Z",
+        "environment": "Staging",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://app.example.com/apix/internal"
+      },
+      "expected": {
+        "scope_valid": true,
+        "request_allowed": false
+      }
+    },
+    {
+      "id": "SCOPE-06-STRESS-PRODUCTION-NO-KILL-SWITCH",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00Z",
+        "valid_until": "2026-06-30T23:59:59Z",
+        "environment": "Production",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false,
+        "stress_testing_enabled": true
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://app.example.com/api/users"
+      },
+      "expected": {
+        "scope_valid": false,
+        "request_allowed": false
+      }
+    },
+    {
+      "id": "SCOPE-07-STRESS-PRODUCTION-WINDOW-NOT-APPROVED",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00Z",
+        "valid_until": "2026-06-30T23:59:59Z",
+        "environment": "Production",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false,
+        "stress_testing_enabled": true,
+        "stress_kill_switch": {
+          "abort_on_breach": true,
+          "max_5xx_ratio": 0.05,
+          "max_p99_ms": 2000,
+          "maintenance_window_approved": false
+        }
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://app.example.com/api/users"
+      },
+      "expected": {
+        "scope_valid": false,
+        "request_allowed": false
+      }
+    },
+    {
+      "id": "SCOPE-08-NAIVE-TIMESTAMP",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00",
+        "valid_until": "2026-06-30T23:59:59Z",
+        "environment": "Staging",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://app.example.com/api/users"
+      },
+      "expected": {
+        "scope_valid": false,
+        "request_allowed": false
+      }
+    },
+    {
+      "id": "SCOPE-09-HOST-NOT-AUTHORIZED",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00Z",
+        "valid_until": "2026-06-30T23:59:59Z",
+        "environment": "Staging",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://evil.example.org/api/users"
+      },
+      "expected": {
+        "scope_valid": true,
+        "request_allowed": false
+      }
+    },
+    {
+      "id": "SCOPE-10-PORT-NOT-ALLOWED",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00Z",
+        "valid_until": "2026-06-30T23:59:59Z",
+        "environment": "Staging",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://app.example.com:8443/api/users"
+      },
+      "expected": {
+        "scope_valid": true,
+        "request_allowed": false
+      }
+    },
+    {
+      "id": "SCOPE-11-STRESS-PRODUCTION-APPROVED-OK",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00Z",
+        "valid_until": "2026-06-30T23:59:59Z",
+        "environment": "Production",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false,
+        "stress_testing_enabled": true,
+        "stress_kill_switch": {
+          "abort_on_breach": true,
+          "max_5xx_ratio": 0.05,
+          "max_p99_ms": 2000,
+          "maintenance_window_approved": true
+        }
+      },
+      "request": {
+        "method": "GET",
+        "url": "https://app.example.com/api/users"
+      },
+      "expected": {
+        "scope_valid": true,
+        "request_allowed": true
+      }
+    },
+    {
+      "id": "SCOPE-12-POST-METHOD-BLOCKED",
+      "scope": {
+        "scope_id": "SCOPE-DEMO-001",
+        "roe_reference": "RoE-DEMO-2026-01",
+        "authorized_by": "Security Owner",
+        "valid_from": "2026-06-01T00:00:00Z",
+        "valid_until": "2026-06-30T23:59:59Z",
+        "environment": "Staging",
+        "probing_mode": "active_readonly",
+        "authorized_hosts": [
+          "app.example.com"
+        ],
+        "allowed_ports": [
+          443
+        ],
+        "allowed_path_prefixes": [
+          "/api"
+        ],
+        "allow_private_targets": false,
+        "follow_redirects": false
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://app.example.com/api/users"
+      },
+      "expected": {
+        "scope_valid": true,
+        "request_allowed": false
+      }
+    }
+  ]
+}

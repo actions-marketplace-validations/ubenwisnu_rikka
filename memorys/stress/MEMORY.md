@@ -5,7 +5,7 @@ description: >
   tail-latency attribution, and remote visibility boundaries (stress).
 layer: memory
 agent: stress
-version: 1.2.1
+version: 1.2.2
 last_updated: 2026-12-15
 ---
 

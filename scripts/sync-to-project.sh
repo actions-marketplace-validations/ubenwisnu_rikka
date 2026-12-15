@@ -6,7 +6,7 @@
 # memorys) from this repository into a target workspace across `.agents/`
 # (and `.claude/`, `.cursor/`, `.gemini/` when present or requested).
 #
-# Security & Hygiene Features (v1.2.1):
+# Security & Hygiene Features (v1.2.2):
 #   - Strict namespace validation (`^[a-zA-Z0-9_-]+$`) against path traversal
 #   - Full ancestor-chain symlink inspection (`assert_no_symlink_chain`) from
 #     TARGET_ROOT down to every intermediate subdirectory and target file
@@ -152,8 +152,19 @@ copy_regular_file() {
     assert_no_symlink_chain "${TARGET_ROOT}" "${dst_dir}"
     assert_no_symlink_chain "${TARGET_ROOT}" "${dst}"
 
-    local tmp_dst="${dst}.rikka-tmp.$$"
-    cp "${src}" "${tmp_dst}"
+    local tmp_dst
+    tmp_dst="$(mktemp "${dst_dir}/.rikka-tmp.XXXXXX")"
+    assert_no_symlink_chain "${TARGET_ROOT}" "${tmp_dst}"
+    if [[ -L "${tmp_dst}" ]]; then
+        rm -f "${tmp_dst}"
+        echo "[ABORT] Temporary file is a symlink: ${tmp_dst}" >&2
+        exit 1
+    fi
+    if ! cat "${src}" > "${tmp_dst}"; then
+        rm -f "${tmp_dst}"
+        exit 1
+    fi
+    chmod 0644 "${tmp_dst}"
     mv -f "${tmp_dst}" "${dst}"
 }
 

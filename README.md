@@ -12,14 +12,14 @@
   <a href="#taksonomi-serangan-siber">Taksonomi</a> &nbsp;·&nbsp;
   <a href="#integrasi-ke-aplikasi--pipeline">Integrasi &amp; Guard</a> &nbsp;·&nbsp;
   <a href="examples/case-study-walkthrough.md">Studi Kasus</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v1.2.1</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">v1.2.2</a> &nbsp;·&nbsp;
   <a href="#english-summary">English</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml"><img src="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml/badge.svg" alt="Validasi CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisensi-MIT-228AD6.svg?style=flat-square" alt="Lisensi MIT"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/rilis-v1.2.1-EC1B7C.svg?style=flat-square" alt="Rilis v1.2.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/rilis-v1.2.2-EC1B7C.svg?style=flat-square" alt="Rilis v1.2.2"></a>
   <a href="#arsitektur-otak-6-lapis--anggaran-token"><img src="https://img.shields.io/badge/otak_kognitif-6_lapis-7B2CBF.svg?style=flat-square" alt="Otak Kognitif 6 Lapis"></a>
   <a href="#empat-agen-spesialis"><img src="https://img.shields.io/badge/spesialis-4_agen-228AD6.svg?style=flat-square" alt="4 Agen Spesialis"></a>
   <a href="memorys/attack-taxonomy/MEMORY.md"><img src="https://img.shields.io/badge/taksonomi-32_kelas_serangan-EC1B7C.svg?style=flat-square" alt="Taksonomi 32 Kelas Serangan"></a>
@@ -46,7 +46,7 @@ Berkas kognitif Rikka dapat dipasang sebagai *skill* di **Claude Code, Google An
 | **4 Agen Spesialis** | `stress` (Grafana k6, Hukum Little, *kill-switch* `abortOnFail`), `va` (CVSS v3.1/v4.0, EPSS, CISA KEV, NVD v2.0, OSV.dev, RPKI, TLS pasca-kuantum), `pentest` (OWASP WSTG v4.2 baca-saja), dan `analyst` (sintesis risiko direksi & auditor). |
 | **Standar & 7 JSON Schema** | `standards/{owasp-wstg-v42,mutating-tokens,posture-scoring,ip-request-test-vectors,posture-test-vectors}.json` dan `schemas/{scope,assess,challenge,finding,posture,stress-report,analyst-report}.schema.json`. |
 | **Provenance Bukti Ketat** | Status `confirmed` (`challenge.schema.json`) dan `verified` (`finding.schema.json`) **menolak teks bebas** dan mewajibkan objek `evidenceProvenance` terstruktur ber-`sha256`. |
-| **Guard & Kalkulator 3 Bahasa** | `examples/{RikkaGuard.php,rikka_guard.py,rikkaGuard.ts}` menegakkan metode `GET`/`HEAD`/`OPTIONS`, *port allowlist* (`[80, 443]`), blokir IP non-global penuh (termasuk IPv4-mapped IPv6 `::ffff:...`, CGNAT, oktal/desimal/hex), pra-resolusi DNS `A`/`AAAA` (`pinned_ips`), `follow_redirects: false`, pemangkasan JSON yang selalu valid & aman UTF-8, *session nonce* telemetri, serta `calculatePostureScore()` deterministik. |
+| **Guard & Kalkulator 3 Bahasa** | `examples/{RikkaGuard.php,rikka_guard.py,rikkaGuard.ts}` menegakkan metode `GET`/`HEAD`/`OPTIONS`, *port allowlist* (`[80, 443]`), blokir IP non-global berbasis registri IANA (`standards/non-global-ip-ranges.json`; termasuk IPv4-mapped IPv6 `::ffff:...`, CGNAT, oktal/desimal/hex), pra-resolusi DNS `A`/`AAAA` (`pinned_ips`), `follow_redirects: false`, pemangkasan JSON yang selalu valid & aman UTF-8, *session nonce* telemetri, serta `calculatePostureScore()` berbasis bukti (domain tanpa bukti = `unassessed`) dan gerbang `scopeAllowsRequest()`. Catatan: DNS *pinning* hanya mengembalikan `pinned_ips` — klien HTTP host wajib memakainya. |
 | **Studi Kasus & Fixture Nyata** | [`examples/case-study-walkthrough.md`](examples/case-study-walkthrough.md) terhubung ke [`examples/fixtures/app.js.map.sample`](examples/fixtures/app.js.map.sample) dengan hash SHA-256 yang diverifikasi otomatis di CI. |
 | **CI Terkunci SHA & Installer Aman** | GitHub Actions (`permissions: contents: read`, *pinned commit SHAs*, `jsonschema` Draft 2020-12, PHP 8.4, Node 22, Python 3.12) dan `scripts/sync-to-project.sh` dengan pemeriksaan *symlink* seluruh rantai *ancestor*. |
 
@@ -212,7 +212,7 @@ $safeRequest = RikkaGuard::validateReadOnlyRequest(
 $safeTelemetry = RikkaGuard::wrapUntrustedTelemetry(
     telemetry: $rawTargetInspection,
     maxPayloadBytes: 65536,
-    sessionNonce: bin2hex(random_bytes(8))
+    sessionNonce: bin2hex(random_bytes(8)) // WAJIB CSPRNG & unik per sesi
 );
 
 $posture = RikkaGuard::calculatePostureScore($domainChecks, rootReachable: true, flags: $hardCapFlags);
@@ -224,7 +224,7 @@ $posture = RikkaGuard::calculatePostureScore($domainChecks, rootReachable: true,
 
 ```text
 rikka/
-├── .claude-plugin/plugin.json                   # Manifes plugin Claude Code (v1.2.1)
+├── .claude-plugin/plugin.json                   # Manifes plugin Claude Code (v1.2.2)
 ├── .github/{CODEOWNERS,FUNDING.yml,workflows/validate.yml}
 ├── SKILL.md                                     # Orkestrator utama Rikka
 ├── standards/
@@ -266,6 +266,7 @@ rikka/
 
 - [x] **v1.0.0 – v1.2.0** — Otak kognitif 6 lapis, taksonomi 32 serangan, registri WSTG v4.2, JSON Schema Draft 2020-12, guard PHP/Python/TS, dan CI ter-pin SHA.
 - [x] **v1.2.1** — Penutupan bypass IPv4-mapped IPv6/oktal/desimal/hex + *port allowlist* + DNS pinning, pemangkasan JSON selalu valid & aman UTF-8, *session nonce* telemetri, kalkulator `calculatePostureScore()` deterministik + vektor uji 3 bahasa, `schemas/scope.schema.json`, bukti objek `evidenceProvenance` wajib pada `confirmed`/`verified`, serta *fixture* SHA-256 nyata.
+- [x] **v1.2.2** — Skor postur berbasis bukti (`unassessed`/`coverage`/`HC-INSUFFICIENT-COVERAGE`), *hard-cap* diturunkan dari temuan terverifikasi, redaksi objek bersarang PHP, batas segmen path, registri IP kanonik, `validateScope()`/`scopeAllowsRequest()`, dan installer `mktemp`.
 - [ ] **v1.3.0** — Ekspor SARIF v2.1.0 ringan, adaptor Go/Rust, dan korpus *benchmark* terukur pada aplikasi uji rentan vs *hardened* terisolasi.
 
 *(Catatan cakupan arsitektur: Rikka tetap dijaga ringan dan bebas ketergantungan sebagai kerangka pengetahuan kognitif + skema kontrak + pustaka host guard, tidak dikembangkan menjadi aplikasi web/dashboard monolitik.)*
@@ -274,10 +275,10 @@ rikka/
 
 ## English Summary
 
-**Rikka** (*六花*, six-petal crystal) `v1.2.1` is an open-source (MIT) **evidence-gated 6-layer cognitive knowledge framework** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`, `~6.0K–7.3K tokens` per specialist) for **four non-destructive AI security assessment agents** (`stress`, `va`, `pentest`, `analyst`), backed by:
+**Rikka** (*六花*, six-petal crystal) `v1.2.2` is an open-source (MIT) **evidence-gated 6-layer cognitive knowledge framework** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`, `~6.0K–7.3K tokens` per specialist) for **four non-destructive AI security assessment agents** (`stress`, `va`, `pentest`, `analyst`), backed by:
 
 - **7 JSON Schema Draft 2020-12 Contracts** (`schemas/`, including `scope.schema.json` and mandatory SHA-256 `evidenceProvenance` objects on `confirmed`/`verified` findings, with optional `CVSS v4.0` & `FIRST EPSS` fields).
-- **3-Language Deterministic Host Guards & Posture Calculators** (`examples/RikkaGuard.php`, `rikka_guard.py`, `rikkaGuard.ts`) verified against shared cross-language test vectors (`standards/ip-request-test-vectors.json`, `standards/posture-test-vectors.json`) for full IANA non-global IP/IPv4-mapped-IPv6/obfuscated-IP blocking, port allowlists, DNS `A`/`AAAA` pinning, `follow_redirects: false`, UTF-8-safe valid-JSON payload truncation, per-session delimiter nonces, and deterministic 6-domain scoring.
+- **3-Language Deterministic Host Guards & Posture Calculators** (`examples/RikkaGuard.php`, `rikka_guard.py`, `rikkaGuard.ts`) verified against shared cross-language test vectors (`standards/ip-request-test-vectors.json`, `standards/posture-test-vectors.json`) for registry-driven (IANA special-purpose) non-global IP/IPv4-mapped-IPv6/obfuscated-IP blocking, port allowlists, DNS `A`/`AAAA` pinning, `follow_redirects: false`, UTF-8-safe valid-JSON payload truncation, per-session delimiter nonces, and deterministic 6-domain scoring.
 - **Reproducible End-to-End Case Study** (`examples/case-study-walkthrough.md`) linked to real fixture [`examples/fixtures/app.js.map.sample`](examples/fixtures/app.js.map.sample).
 
 Authorized defensive testing only. Certification acronyms in `SOUL.md` describe AI persona competency domains, not personal credentials of the author. See [`SECURITY.md`](SECURITY.md).
