@@ -9,7 +9,7 @@ use JsonException;
 use RuntimeException;
 
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.2.3).
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.3.0).
  *
  * Enforces deterministic host-side security boundaries:
  *  - Agent allowlists & symlink-safe canonical path containment
@@ -22,7 +22,7 @@ use RuntimeException;
  */
 final class RikkaGuard
 {
-    public const POLICY_VERSION = '1.2.3';
+    public const POLICY_VERSION = '1.3.0';
 
     /**
      * @var list<string>
@@ -959,6 +959,231 @@ final class RikkaGuard
             (bool) ($scope['allow_private_targets'] ?? false),
             array_values($scope['allowed_ports'])
         );
+    }
+
+    public static function normalizeBodyForCanary(string $body): string
+    {
+        $s = preg_replace('/\b[0-9a-f]{24,64}\b/i', '<HEX>', $body) ?? $body;
+        $s = preg_replace('/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i', '<UUID>', $s) ?? $s;
+        $s = preg_replace('/\b\d{10,13}\b/', '<TS>', $s) ?? $s;
+
+        return trim(preg_replace('/\s+/', ' ', $s) ?? $s);
+    }
+
+    /**
+     * Build Dual-Canary Soft-200 fingerprint baseline from pre-collected nonexistent canary HTTP responses.
+     *
+     * @param  list<array{status_code?: int, headers?: array<string, string>, body?: string}>  $canaries
+     * @return array{raw_hashes: list<string>, norm_hashes: list<string>, lengths: list<int>, titles: list<string>, canaries_http_200: int}
+     */
+    public static function buildSoft404Baseline(array $canaries, string $rootHtml = ''): array
+    {
+        $rawHashes = [];
+        $normHashes = [];
+        $lengths = [];
+        $titles = [];
+        $canariesHttp200 = 0;
+
+        $register = static function (string $sampleBody, bool $isCanary) use (&$rawHashes, &$normHashes, &$lengths, &$titles): void {
+            if ($sampleBody === '') {
+                return;
+            }
+            $rawHashes[hash('sha256', $sampleBody)] = true;
+            $normHashes[hash('sha256', self::normalizeBodyForCanary($sampleBody))] = true;
+            if ($isCanary) {
+                $lengths[] = strlen($sampleBody);
+                if (preg_match('/<title[^>]*>(.*?)<\/title>/is', $sampleBody, $m) === 1) {
+                    $t = strtolower(trim(preg_replace('/\s+/', ' ', $m[1]) ?? ''));
+                    if ($t !== '') {
+                        $titles[$t] = true;
+                    }
+                }
+            }
+        };
+
+        if ($rootHtml !== '') {
+            $register($rootHtml, false);
+        }
+        foreach ($canaries as $c) {
+            if ((int) ($c['status_code'] ?? 0) === 200) {
+                $canariesHttp200++;
+                $register((string) ($c['body'] ?? ''), true);
+            }
+        }
+
+        $rawList = array_keys($rawHashes);
+        sort($rawList);
+        $normList = array_keys($normHashes);
+        sort($normList);
+        $titleList = array_keys($titles);
+        sort($titleList);
+
+        return [
+            'raw_hashes' => $rawList,
+            'norm_hashes' => $normList,
+            'lengths' => $lengths,
+            'titles' => $titleList,
+            'canaries_http_200' => $canariesHttp200,
+        ];
+    }
+
+    /**
+     * Return true if an HTTP response should be rejected as a non-200 or Soft-200 catch-all page.
+     *
+     * @param  array{status_code?: int, headers?: array<string, string>, body?: string}  $response
+     * @param  array{raw_hashes?: list<string>, norm_hashes?: list<string>, lengths?: list<int>, titles?: list<string>, canaries_http_200?: int}  $baseline
+     */
+    public static function isSoft200FalsePositive(array $response, array $baseline, bool $expectNonHtml = true): bool
+    {
+        if ((int) ($response['status_code'] ?? 0) !== 200) {
+            return true;
+        }
+        $body = (string) ($response['body'] ?? '');
+        if ($body === '') {
+            return true;
+        }
+
+        $rawSet = array_flip((array) ($baseline['raw_hashes'] ?? []));
+        $normSet = array_flip((array) ($baseline['norm_hashes'] ?? []));
+        if (isset($rawSet[hash('sha256', $body)])) {
+            return true;
+        }
+        if (isset($normSet[hash('sha256', self::normalizeBodyForCanary($body))])) {
+            return true;
+        }
+
+        $headers = array_change_key_case((array) ($response['headers'] ?? []), CASE_LOWER);
+        $contentType = strtolower((string) ($headers['content-type'] ?? ''));
+        $startsHtml = preg_match('/^\s*(?:<!DOCTYPE\s+html|<html[\s>])/i', $body) === 1;
+        if ($expectNonHtml && $startsHtml) {
+            return true;
+        }
+
+        if ((int) ($baseline['canaries_http_200'] ?? 0) > 0 && ($startsHtml || str_contains($contentType, 'text/html'))) {
+            $bodyLen = strlen($body);
+            foreach ((array) ($baseline['lengths'] ?? []) as $cLen) {
+                $cInt = (int) $cLen;
+                if ($cInt > 0 && abs($bodyLen - $cInt) <= max(64, (int) round($cInt * 0.05))) {
+                    return true;
+                }
+            }
+            $titleSet = array_flip((array) ($baseline['titles'] ?? []));
+            if (preg_match('/<title[^>]*>(.*?)<\/title>/is', $body, $m) === 1) {
+                $t = strtolower(trim(preg_replace('/\s+/', ' ', $m[1]) ?? ''));
+                if ($t !== '' && isset($titleSet[$t])) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Export canonical Rikka findings (HTTP or White-Box witness) into an OASIS SARIF v2.1.0 report.
+     *
+     * @param  list<array<string, mixed>>  $findings
+     * @return array<string, mixed>
+     */
+    public static function exportSarif(
+        array $findings,
+        string $toolName = 'Rikka',
+        string $toolVersion = self::POLICY_VERSION,
+        string $targetUri = 'https://target.example'
+    ): array {
+        $levelMap = [
+            'critical' => 'error',
+            'high' => 'error',
+            'medium' => 'warning',
+            'low' => 'note',
+            'informational' => 'note',
+        ];
+        $rulesMap = [];
+        $results = [];
+
+        foreach (array_values($findings) as $i => $f) {
+            $idx = $i + 1;
+            $sev = (string) ($f['severity'] ?? 'Informational');
+            $ruleId = (string) ($f['control_id'] ?? ($f['cwe_id'] ?? ($f['finding_id'] ?? "RIKKA-FINDING-{$idx}")));
+            $title = (string) ($f['title'] ?? $ruleId);
+            $remediation = (string) ($f['remediation'] ?? 'Apply vendor/OWASP hardening guidance.');
+            $cvss = $f['cvss_v31_score'] ?? null;
+            $tags = ['security', 'non-destructive'];
+            if (! empty($f['cwe_id'])) {
+                $tags[] = (string) $f['cwe_id'];
+            }
+            if (! empty($f['control_id'])) {
+                $tags[] = (string) $f['control_id'];
+            }
+
+            if (! isset($rulesMap[$ruleId])) {
+                $ruleProps = ['tags' => $tags];
+                if (is_int($cvss) || is_float($cvss)) {
+                    $ruleProps['security-severity'] = number_format((float) $cvss, 1, '.', '');
+                }
+                $rulesMap[$ruleId] = [
+                    'id' => $ruleId,
+                    'name' => (preg_replace('/[^A-Za-z0-9_]/', '', $ruleId) ?: "Rule{$idx}"),
+                    'shortDescription' => ['text' => substr($title, 0, 240)],
+                    'help' => ['text' => substr($remediation, 0, 2000)],
+                    'properties' => $ruleProps,
+                ];
+            }
+
+            $wb = is_array($f['whitebox_witness'] ?? null) ? $f['whitebox_witness'] : null;
+            if ($wb !== null && ! empty($wb['file_path'])) {
+                $region = ['startLine' => max(1, (int) ($wb['line_start'] ?? 1))];
+                if (! empty($wb['line_end'])) {
+                    $region['endLine'] = max($region['startLine'], (int) $wb['line_end']);
+                }
+                $locations = [[
+                    'physicalLocation' => [
+                        'artifactLocation' => ['uri' => (string) $wb['file_path']],
+                        'region' => $region,
+                    ],
+                ]];
+            } else {
+                $locations = [['physicalLocation' => ['artifactLocation' => ['uri' => $targetUri]]]];
+            }
+
+            $resProps = [
+                'finding_id' => (string) ($f['finding_id'] ?? sprintf('F-%03d', $idx)),
+                'severity' => $sev,
+                'evidence_state' => (string) ($f['evidence_state'] ?? 'observed'),
+                'confidence' => (string) ($f['confidence'] ?? 'Medium'),
+            ];
+            if (is_int($cvss) || is_float($cvss)) {
+                $resProps['cvss_v31_score'] = round((float) $cvss, 1);
+            }
+            if ($wb !== null) {
+                $resProps['guard_status'] = (string) ($wb['guard_status'] ?? 'absent');
+                $resProps['commit_sha'] = (string) ($wb['commit_sha'] ?? '');
+            }
+
+            $results[] = [
+                'ruleId' => $ruleId,
+                'level' => $levelMap[strtolower($sev)] ?? 'note',
+                'message' => ['text' => substr("{$title} — {$remediation}", 0, 1000)],
+                'locations' => $locations,
+                'properties' => $resProps,
+            ];
+        }
+
+        return [
+            '$schema' => 'https://json.schemastore.org/sarif-2.1.0.json',
+            'version' => '2.1.0',
+            'runs' => [[
+                'tool' => [
+                    'driver' => [
+                        'name' => $toolName,
+                        'version' => $toolVersion,
+                        'informationUri' => 'https://github.com/ubenwisnu/rikka',
+                        'rules' => array_values($rulesMap),
+                    ],
+                ],
+                'results' => $results,
+            ]],
+        ];
     }
 
     private static function parseRfc3339(mixed $value): ?\DateTimeImmutable

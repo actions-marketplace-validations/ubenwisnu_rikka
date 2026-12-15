@@ -1,7 +1,8 @@
-"""Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.2.3)."""
+"""Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.3.0)."""
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import re
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 from urllib.parse import unquote, urlsplit
 
-POLICY_VERSION: str = "1.2.3"
+POLICY_VERSION: str = "1.3.0"
 
 ALLOWED_AGENTS: tuple[str, ...] = ("stress", "va", "pentest", "analyst")
 ALLOWED_METHODS: tuple[str, ...] = ("GET", "HEAD", "OPTIONS")
@@ -733,3 +734,195 @@ def scope_allows_request(
         allow_private_targets=bool(scope.get("allow_private_targets", False)),
         allowed_ports=list(scope["allowed_ports"]),
     )
+
+
+_CANARY_HEX_RE = re.compile(r"\b[0-9a-f]{24,64}\b", re.IGNORECASE)
+_CANARY_UUID_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE)
+_CANARY_TS_RE = re.compile(r"\b\d{10,13}\b")
+_HTML_SHELL_RE = re.compile(r"^\s*(?:<!DOCTYPE\s+html|<html[\s>])", re.IGNORECASE)
+_HTML_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+
+
+def normalize_body_for_canary(body: str) -> str:
+    """Strip dynamic hex/UUID/timestamp tokens and collapse whitespace for Soft-200 comparison."""
+    s = _CANARY_HEX_RE.sub("<HEX>", body)
+    s = _CANARY_UUID_RE.sub("<UUID>", s)
+    s = _CANARY_TS_RE.sub("<TS>", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def build_soft404_baseline(canaries: Sequence[Mapping[str, Any]], root_html: str = "") -> dict[str, Any]:
+    """Build Dual-Canary Soft-200 fingerprint baseline from pre-collected nonexistent canary HTTP responses."""
+    raw_hashes: set[str] = set()
+    norm_hashes: set[str] = set()
+    lengths: list[int] = []
+    titles: set[str] = set()
+    canaries_http_200 = 0
+
+    def _register(sample_body: str, is_canary: bool) -> None:
+        if not sample_body:
+            return
+        raw_hashes.add(hashlib.sha256(sample_body.encode("utf-8", errors="ignore")).hexdigest())
+        norm_hashes.add(hashlib.sha256(normalize_body_for_canary(sample_body).encode("utf-8", errors="ignore")).hexdigest())
+        if is_canary:
+            lengths.append(len(sample_body))
+            m = _HTML_TITLE_RE.search(sample_body)
+            if m:
+                t = re.sub(r"\s+", " ", m.group(1)).strip().lower()
+                if t:
+                    titles.add(t)
+
+    if root_html:
+        _register(root_html, False)
+
+    for c in canaries:
+        if int(c.get("status_code") or 0) == 200:
+            canaries_http_200 += 1
+            _register(str(c.get("body") or ""), True)
+
+    return {
+        "raw_hashes": sorted(raw_hashes),
+        "norm_hashes": sorted(norm_hashes),
+        "lengths": lengths,
+        "titles": sorted(titles),
+        "canaries_http_200": canaries_http_200,
+    }
+
+
+def is_soft200_false_positive(
+    response: Mapping[str, Any],
+    baseline: Mapping[str, Any],
+    expect_non_html: bool = True,
+) -> bool:
+    """Return True if an HTTP response should be rejected as a non-200 or Soft-200 catch-all page."""
+    if int(response.get("status_code") or 0) != 200:
+        return True
+    body = str(response.get("body") or "")
+    if not body:
+        return True
+
+    raw_hashes = set(baseline.get("raw_hashes") or [])
+    norm_hashes = set(baseline.get("norm_hashes") or [])
+    if hashlib.sha256(body.encode("utf-8", errors="ignore")).hexdigest() in raw_hashes:
+        return True
+    if hashlib.sha256(normalize_body_for_canary(body).encode("utf-8", errors="ignore")).hexdigest() in norm_hashes:
+        return True
+
+    headers = {str(k).lower(): str(v).lower() for k, v in (response.get("headers") or {}).items()}
+    content_type = headers.get("content-type", "")
+    starts_html = bool(_HTML_SHELL_RE.match(body))
+    if expect_non_html and starts_html:
+        return True
+
+    if int(baseline.get("canaries_http_200") or 0) > 0 and (starts_html or "text/html" in content_type):
+        for c_len in baseline.get("lengths") or []:
+            c_int = int(c_len)
+            if c_int > 0 and abs(len(body) - c_int) <= max(64, int(round(c_int * 0.05))):
+                return True
+        m = _HTML_TITLE_RE.search(body)
+        if m:
+            t = re.sub(r"\s+", " ", m.group(1)).strip().lower()
+            if t and t in set(baseline.get("titles") or []):
+                return True
+
+    return False
+
+
+_SARIF_LEVEL_MAP: dict[str, str] = {
+    "critical": "error",
+    "high": "error",
+    "medium": "warning",
+    "low": "note",
+    "informational": "note",
+}
+
+
+def export_sarif(
+    findings: Sequence[Mapping[str, Any]],
+    tool_name: str = "Rikka",
+    tool_version: str = POLICY_VERSION,
+    target_uri: str = "https://target.example",
+) -> dict[str, Any]:
+    """Export canonical Rikka findings (HTTP or White-Box witness) into an OASIS SARIF v2.1.0 report."""
+    rules_map: dict[str, dict[str, Any]] = {}
+    results: list[dict[str, Any]] = []
+
+    for idx, f in enumerate(findings, start=1):
+        sev = str(f.get("severity") or "Informational")
+        rule_id = str(f.get("control_id") or f.get("cwe_id") or f.get("finding_id") or f"RIKKA-FINDING-{idx}")
+        title = str(f.get("title") or rule_id)
+        remediation = str(f.get("remediation") or "Apply vendor/OWASP hardening guidance.")
+        cvss = f.get("cvss_v31_score")
+        tags = ["security", "non-destructive"]
+        if f.get("cwe_id"):
+            tags.append(str(f["cwe_id"]))
+        if f.get("control_id"):
+            tags.append(str(f["control_id"]))
+
+        if rule_id not in rules_map:
+            rule_props: dict[str, Any] = {"tags": tags}
+            if isinstance(cvss, (int, float)) and not isinstance(cvss, bool):
+                rule_props["security-severity"] = f"{float(cvss):.1f}"
+            rules_map[rule_id] = {
+                "id": rule_id,
+                "name": re.sub(r"[^A-Za-z0-9_]", "", rule_id) or f"Rule{idx}",
+                "shortDescription": {"text": title[:240]},
+                "help": {"text": remediation[:2000]},
+                "properties": rule_props,
+            }
+
+        wb = f.get("whitebox_witness")
+        if isinstance(wb, Mapping) and wb.get("file_path"):
+            region: dict[str, Any] = {"startLine": max(1, int(wb.get("line_start") or 1))}
+            if wb.get("line_end"):
+                region["endLine"] = max(region["startLine"], int(wb["line_end"]))
+            locations = [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": str(wb["file_path"])},
+                        "region": region,
+                    }
+                }
+            ]
+        else:
+            locations = [{"physicalLocation": {"artifactLocation": {"uri": target_uri}}}]
+
+        res_props: dict[str, Any] = {
+            "finding_id": str(f.get("finding_id") or f"F-{idx:03d}"),
+            "severity": sev,
+            "evidence_state": str(f.get("evidence_state") or "observed"),
+            "confidence": str(f.get("confidence") or "Medium"),
+        }
+        if isinstance(cvss, (int, float)) and not isinstance(cvss, bool):
+            res_props["cvss_v31_score"] = round(float(cvss), 1)
+        if isinstance(wb, Mapping):
+            res_props["guard_status"] = str(wb.get("guard_status") or "absent")
+            res_props["commit_sha"] = str(wb.get("commit_sha") or "")
+
+        results.append(
+            {
+                "ruleId": rule_id,
+                "level": _SARIF_LEVEL_MAP.get(sev.lower(), "note"),
+                "message": {"text": f"{title} — {remediation}"[:1000]},
+                "locations": locations,
+                "properties": res_props,
+            }
+        )
+
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": tool_name,
+                        "version": tool_version,
+                        "informationUri": "https://github.com/ubenwisnu/rikka",
+                        "rules": list(rules_map.values()),
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }

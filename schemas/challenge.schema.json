@@ -17,7 +17,7 @@
         "evidence_id": { "type": "string", "minLength": 1, "maxLength": 64 },
         "source": {
           "type": "string",
-          "enum": ["http_response", "tls_handshake", "dns_record", "port_probe", "k6_telemetry", "sbom_lockfile", "threat_intel_feed", "bundle_inspection"]
+          "enum": ["http_response", "tls_handshake", "dns_record", "port_probe", "k6_telemetry", "sbom_lockfile", "threat_intel_feed", "bundle_inspection", "source_code_review"]
         },
         "collected_at": { "type": "string", "minLength": 10, "maxLength": 40 },
         "tool": { "type": "string", "minLength": 1, "maxLength": 64 },
@@ -88,6 +88,15 @@
             "type": "string",
             "minLength": 5,
             "maxLength": 500
+          },
+          "kill_reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          },
+          "guard_status": {
+            "type": "string",
+            "enum": ["absent", "bypassable", "weaker_than_peer", "after_sink", "present_effective"]
           },
           "evidence_refs": {
             "type": "array",

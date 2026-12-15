@@ -5,7 +5,7 @@ description: >
   tracking, environment-aware wording, and sector-calibrated regulatory precision (analyst).
 layer: memory
 agent: analyst
-version: 1.2.3
+version: 1.3.0
 last_updated: 2026-12-15
 ---
 

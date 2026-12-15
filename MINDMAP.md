@@ -33,13 +33,15 @@ flowchart TD
     GUARDS --> G3["7 Draft 2020-12 JSON Schemas (schemas/*.schema.json)"]
     GUARDS --> G4["Pre-JSON Secret Redaction & Session-Nonce Fencing"]
     GUARDS --> G5["Evidence-Based Posture Calculator (0-100 / A+ to F)"]
+    GUARDS --> G6["OASIS SARIF v2.1.0 Exporter & White-Box Taint Witness"]
 
     DOMAINS --> D1["Web & Grey-Box Auth (WSTG-CONF / SESS / ATHZ / INPV)"]
     DOMAINS --> D2["API Security Top 10:2023 (RIKKA-API-01 / WSTG-APIT-01)"]
     DOMAINS --> D3["Auth, SSO, OIDC, SAML & JWT (RIKKA-AUTH-01 / RIKKA-IDN-01)"]
     DOMAINS --> D4["Supply-Chain, Lockfile SBOM & CI/CD (RIKKA-SUP-01 / RIKKA-CLNT-01)"]
     DOMAINS --> D5["Infra, DNS AXFR, RPKI & Post-Quantum TLS (RIKKA-NET-01 / DNS-01 / CRYP-01)"]
-    DOMAINS --> D6["Performance, Tail Latency & Active Defense (k6 / 429-403-401)"]
+    DOMAINS --> D6["AI / LLM & MCP Server Trust Boundaries (RIKKA-AI-01)"]
+    DOMAINS --> D7["Performance, Tail Latency & Active Defense (k6 / 429-403-401)"]
 ```
 
 ---
@@ -77,5 +79,6 @@ flowchart LR
 | **6 Cognitive Layers** | `{souls,rules,skills,styles,workflows,memorys}/{stress,va,pentest,analyst}/` | 24 specialist files + shared `memorys/attack-taxonomy/MEMORY.md` |
 | **Control Registries** | `standards/owasp-wstg-v42.json`, `standards/posture-scoring.json`, `standards/mutating-tokens.json`, `standards/non-global-ip-ranges.json` | Canonical single-source registries validated by automated CI |
 | **JSON Schemas** | `schemas/*.schema.json` | 7 Draft 2020-12 strict contracts (`scope`, `assess`, `challenge`, `finding`, `posture`, `stress-report`, `analyst-report`) |
-| **Reference Guards** | `examples/rikka_guard.py`, `examples/RikkaGuard.php`, `examples/rikkaGuard.ts` | 3-language parity implementations for SSRF/IP blocking, path guard, redaction, and posture math |
-| **Installer & CI** | `scripts/sync-to-project.sh`, `scripts/validate.sh`, `tests/run-tests.py` | Safe multi-agent sync (symlink-hardened) and 15-test regression suite |
+| **Reference Guards** | `examples/rikka_guard.py`, `examples/RikkaGuard.php`, `examples/rikkaGuard.ts` | 3-language parity implementations for SSRF/IP blocking, path guard, Soft-200 canary, redaction, posture math, and SARIF v2.1.0 export |
+| **Evals & Benchmarks** | `evals/cases.jsonl`, `benchmarks/run_benchmarks.py` | 12 behavioral LLM eval scenarios & synthetic Hardened vs. Vulnerable vs. Soft-200 Trap benchmark harness |
+| **Installer & CI** | `scripts/sync-to-project.sh`, `scripts/validate.sh`, `tests/run-tests.py` | Safe multi-agent sync (symlink-hardened) and 19-test regression suite |

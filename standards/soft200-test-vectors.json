@@ -1,0 +1,89 @@
+{
+  "version": "1.3.0",
+  "description": "Shared cross-language Dual-Canary Anti-Soft-200 verification vectors for Python, PHP, and TypeScript Rikka reference guards.",
+  "canaries": [
+    {
+      "status_code": 403,
+      "headers": { "content-type": "text/html" },
+      "body": "<html><head><title>403 Forbidden</title></head><body>403 Forbidden</body></html>"
+    },
+    {
+      "status_code": 200,
+      "headers": { "content-type": "text/html; charset=UTF-8" },
+      "body": "<!DOCTYPE html><html><head><title>Portal App | Login</title><script src=\"/assets/bootstrap-hover-dropdown/hover.js\"></script></head><body><form><input type=\"hidden\" name=\"_token\" value=\"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4\"><input type=\"password\" name=\"pw\"></form></body></html>"
+    }
+  ],
+  "root_html": "<!DOCTYPE html><html><head><title>Portal App | Login</title><script src=\"/assets/bootstrap-hover-dropdown/hover.js\"></script></head><body><form><input type=\"hidden\" name=\"_token\" value=\"11223344556677889900aabbccddeeff\"><input type=\"password\" name=\"pw\"></form></body></html>",
+  "vectors": [
+    {
+      "id": "S200-01-identical-catchall-php-backup",
+      "expect_non_html": true,
+      "response": {
+        "status_code": 200,
+        "headers": { "content-type": "text/html; charset=UTF-8" },
+        "body": "<!DOCTYPE html><html><head><title>Portal App | Login</title><script src=\"/assets/bootstrap-hover-dropdown/hover.js\"></script></head><body><form><input type=\"hidden\" name=\"_token\" value=\"a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4\"><input type=\"password\" name=\"pw\"></form></body></html>"
+      },
+      "expected_false_positive": true
+    },
+    {
+      "id": "S200-02-rotated-csrf-soft200-phpinfo",
+      "expect_non_html": false,
+      "response": {
+        "status_code": 200,
+        "headers": { "content-type": "text/html; charset=UTF-8" },
+        "body": "<!DOCTYPE html><html><head><title>Portal App | Login</title><script src=\"/assets/bootstrap-hover-dropdown/hover.js\"></script></head><body><form><input type=\"hidden\" name=\"_token\" value=\"ffeeddccbbaa99887766554433221100\"><input type=\"password\" name=\"pw\"></form></body></html>"
+      },
+      "expected_false_positive": true
+    },
+    {
+      "id": "S200-03-http-403-access-block-never-leak",
+      "expect_non_html": true,
+      "response": {
+        "status_code": 403,
+        "headers": { "content-type": "text/html" },
+        "body": "<html><head><title>403 Forbidden</title></head><body>403 Forbidden</body></html>"
+      },
+      "expected_false_positive": true
+    },
+    {
+      "id": "S200-04-html-shell-on-non-html-artifact",
+      "expect_non_html": true,
+      "response": {
+        "status_code": 200,
+        "headers": { "content-type": "text/html; charset=UTF-8" },
+        "body": "<!DOCTYPE html><html><head><title>Custom Not Found Page</title></head><body><p>Page missing (with extra custom text so length differs significantly from login canary page).</p></body></html>"
+      },
+      "expected_false_positive": true
+    },
+    {
+      "id": "S200-05-genuine-error-log-true-positive",
+      "expect_non_html": true,
+      "response": {
+        "status_code": 200,
+        "headers": { "content-type": "application/octet-stream" },
+        "body": "[08-Feb-2026 07:45:13 UTC] PHP Warning: mysqli_connect(): Access denied in /var/www/app/dbconn.php on line 14\n"
+      },
+      "expected_false_positive": false
+    },
+    {
+      "id": "S200-06-genuine-php-backup-true-positive",
+      "expect_non_html": true,
+      "response": {
+        "status_code": 200,
+        "headers": { "content-type": "application/octet-stream" },
+        "body": "<?php\n$pdo = new PDO('mysql:host=127.0.0.1;dbname=app', 'user', 'redacted');\n"
+      },
+      "expected_false_positive": false
+    },
+    {
+      "id": "S200-07-genuine-phpinfo-html-true-positive",
+      "expect_non_html": false,
+      "response": {
+        "status_code": 200,
+        "headers": { "content-type": "text/html; charset=UTF-8" },
+        "body": "<!DOCTYPE html><html><head><title>PHP 8.4.1 - phpinfo()</title></head><body><h1 class=\"p\">PHP Version 8.4.1</h1><table><tr><td class=\"e\">System </td><td class=\"v\">Linux x86_64</td></tr></table></body></html>"
+      },
+      "expected_false_positive": false
+    }
+  ]
+}

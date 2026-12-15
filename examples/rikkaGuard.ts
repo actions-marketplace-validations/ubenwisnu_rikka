@@ -1,14 +1,15 @@
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.2.3) — TypeScript / Node.js.
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.3.0) — TypeScript / Node.js.
  */
 
+import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isIP } from "node:net";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const POLICY_VERSION = "1.2.3";
+export const POLICY_VERSION = "1.3.0";
 
 export type AgentKey = "stress" | "va" | "pentest" | "analyst";
 export type SafeHttpMethod = "GET" | "HEAD" | "OPTIONS";
@@ -743,4 +744,207 @@ export function scopeAllowsRequest(
     Boolean(scope.allow_private_targets),
     scope.allowed_ports as number[],
   );
+}
+
+export interface HttpSample {
+  status_code?: number;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+export interface Soft404Baseline {
+  raw_hashes: string[];
+  norm_hashes: string[];
+  lengths: number[];
+  titles: string[];
+  canaries_http_200: number;
+}
+
+const CANARY_HEX_RE = /\b[0-9a-f]{24,64}\b/gi;
+const CANARY_UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+const CANARY_TS_RE = /\b\d{10,13}\b/g;
+const HTML_SHELL_RE = /^\s*(?:<!DOCTYPE\s+html|<html[\s>])/i;
+const HTML_TITLE_RE = /<title[^>]*>([\s\S]*?)<\/title>/i;
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+export function normalizeBodyForCanary(body: string): string {
+  return body
+    .replace(CANARY_HEX_RE, "<HEX>")
+    .replace(CANARY_UUID_RE, "<UUID>")
+    .replace(CANARY_TS_RE, "<TS>")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function buildSoft404Baseline(canaries: readonly HttpSample[], rootHtml = ""): Soft404Baseline {
+  const rawHashes = new Set<string>();
+  const normHashes = new Set<string>();
+  const lengths: number[] = [];
+  const titles = new Set<string>();
+  let canariesHttp200 = 0;
+
+  const register = (sampleBody: string, isCanary: boolean): void => {
+    if (!sampleBody) return;
+    rawHashes.add(sha256Hex(sampleBody));
+    normHashes.add(sha256Hex(normalizeBodyForCanary(sampleBody)));
+    if (isCanary) {
+      lengths.push(sampleBody.length);
+      const m = HTML_TITLE_RE.exec(sampleBody);
+      if (m) {
+        const t = m[1].replace(/\s+/g, " ").trim().toLowerCase();
+        if (t) titles.add(t);
+      }
+    }
+  };
+
+  if (rootHtml) register(rootHtml, false);
+  for (const c of canaries) {
+    if (Number(c.status_code ?? 0) === 200) {
+      canariesHttp200 += 1;
+      register(String(c.body ?? ""), true);
+    }
+  }
+
+  return {
+    raw_hashes: [...rawHashes].sort(),
+    norm_hashes: [...normHashes].sort(),
+    lengths,
+    titles: [...titles].sort(),
+    canaries_http_200: canariesHttp200,
+  };
+}
+
+export function isSoft200FalsePositive(
+  response: HttpSample,
+  baseline: Soft404Baseline,
+  expectNonHtml = true,
+): boolean {
+  if (Number(response.status_code ?? 0) !== 200) return true;
+  const body = String(response.body ?? "");
+  if (!body) return true;
+
+  const rawSet = new Set(baseline.raw_hashes ?? []);
+  const normSet = new Set(baseline.norm_hashes ?? []);
+  if (rawSet.has(sha256Hex(body))) return true;
+  if (normSet.has(sha256Hex(normalizeBodyForCanary(body)))) return true;
+
+  const headers: Record<string, string> = {};
+  for (const [k, v] of Object.entries(response.headers ?? {})) {
+    headers[k.toLowerCase()] = String(v).toLowerCase();
+  }
+  const contentType = headers["content-type"] ?? "";
+  const startsHtml = HTML_SHELL_RE.test(body);
+  if (expectNonHtml && startsHtml) return true;
+
+  if ((baseline.canaries_http_200 ?? 0) > 0 && (startsHtml || contentType.includes("text/html"))) {
+    for (const cLen of baseline.lengths ?? []) {
+      if (cLen > 0 && Math.abs(body.length - cLen) <= Math.max(64, Math.round(cLen * 0.05))) {
+        return true;
+      }
+    }
+    const titleSet = new Set(baseline.titles ?? []);
+    const m = HTML_TITLE_RE.exec(body);
+    if (m) {
+      const t = m[1].replace(/\s+/g, " ").trim().toLowerCase();
+      if (t && titleSet.has(t)) return true;
+    }
+  }
+
+  return false;
+}
+
+const SARIF_LEVEL_MAP: Record<string, string> = {
+  critical: "error",
+  high: "error",
+  medium: "warning",
+  low: "note",
+  informational: "note",
+};
+
+export function exportSarif(
+  findings: readonly Record<string, unknown>[],
+  toolName = "Rikka",
+  toolVersion = POLICY_VERSION,
+  targetUri = "https://target.example",
+): Record<string, unknown> {
+  const rulesMap = new Map<string, Record<string, unknown>>();
+  const results: Record<string, unknown>[] = [];
+
+  findings.forEach((f, i) => {
+    const idx = i + 1;
+    const sev = String(f.severity ?? "Informational");
+    const ruleId = String(f.control_id ?? f.cwe_id ?? f.finding_id ?? `RIKKA-FINDING-${idx}`);
+    const title = String(f.title ?? ruleId);
+    const remediation = String(f.remediation ?? "Apply vendor/OWASP hardening guidance.");
+    const cvss = typeof f.cvss_v31_score === "number" ? f.cvss_v31_score : null;
+    const tags = ["security", "non-destructive"];
+    if (f.cwe_id) tags.push(String(f.cwe_id));
+    if (f.control_id) tags.push(String(f.control_id));
+
+    if (!rulesMap.has(ruleId)) {
+      const ruleProps: Record<string, unknown> = { tags };
+      if (cvss !== null) ruleProps["security-severity"] = cvss.toFixed(1);
+      rulesMap.set(ruleId, {
+        id: ruleId,
+        name: ruleId.replace(/[^A-Za-z0-9_]/g, "") || `Rule${idx}`,
+        shortDescription: { text: title.slice(0, 240) },
+        help: { text: remediation.slice(0, 2000) },
+        properties: ruleProps,
+      });
+    }
+
+    const wb = typeof f.whitebox_witness === "object" && f.whitebox_witness !== null
+      ? (f.whitebox_witness as Record<string, unknown>)
+      : null;
+    let locations: Record<string, unknown>[];
+    if (wb && wb.file_path) {
+      const startLine = Math.max(1, Number(wb.line_start ?? 1));
+      const region: Record<string, unknown> = { startLine };
+      if (wb.line_end) region.endLine = Math.max(startLine, Number(wb.line_end));
+      locations = [{ physicalLocation: { artifactLocation: { uri: String(wb.file_path) }, region } }];
+    } else {
+      locations = [{ physicalLocation: { artifactLocation: { uri: targetUri } } }];
+    }
+
+    const resProps: Record<string, unknown> = {
+      finding_id: String(f.finding_id ?? `F-${String(idx).padStart(3, "0")}`),
+      severity: sev,
+      evidence_state: String(f.evidence_state ?? "observed"),
+      confidence: String(f.confidence ?? "Medium"),
+    };
+    if (cvss !== null) resProps.cvss_v31_score = Math.round(cvss * 10) / 10;
+    if (wb) {
+      resProps.guard_status = String(wb.guard_status ?? "absent");
+      resProps.commit_sha = String(wb.commit_sha ?? "");
+    }
+
+    results.push({
+      ruleId,
+      level: SARIF_LEVEL_MAP[sev.toLowerCase()] ?? "note",
+      message: { text: `${title} — ${remediation}`.slice(0, 1000) },
+      locations,
+      properties: resProps,
+    });
+  });
+
+  return {
+    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+    version: "2.1.0",
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: toolName,
+            version: toolVersion,
+            informationUri: "https://github.com/ubenwisnu/rikka",
+            rules: [...rulesMap.values()],
+          },
+        },
+        results,
+      },
+    ],
+  };
 }

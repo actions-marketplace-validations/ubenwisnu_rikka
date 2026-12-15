@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive regression, Draft 2020-12 schema, 3-language test-vector parity & security suite for Rikka (v1.2.3)."""
+"""Comprehensive regression, Draft 2020-12 schema, 3-language test-vector parity & security suite for Rikka (v1.3.0)."""
 
 from __future__ import annotations
 
@@ -128,7 +128,7 @@ def validate_draft202012_instance(schema: dict[str, Any], instance: Any, root_sc
 class RikkaRepositoryTestSuite(unittest.TestCase):
     """Verifies cognitive layers, standards registries, 7 schemas, 3-language guards/calculators, CI, and sync security."""
 
-    def test_01_all_26_cognitive_files_have_uniform_v123_frontmatter(self) -> None:
+    def test_01_all_26_cognitive_files_have_uniform_v130_frontmatter(self) -> None:
         cognitive_files = [REPO_ROOT / "SKILL.md"]
         for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
             cognitive_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
@@ -156,7 +156,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
             self.assertIn(fields["layer"], valid_layers, f"Invalid layer in {md_path}")
             self.assertIn(fields["agent"], valid_agents, f"Invalid agent in {md_path}")
-            self.assertEqual(fields["version"], "1.2.3", f"Version mismatch in {md_path}")
+            self.assertEqual(fields["version"], "1.3.0", f"Version mismatch in {md_path}")
 
     def test_02_wstg_registry_and_posture_scoring_standards_are_consistent(self) -> None:
         registry = json.loads((REPO_ROOT / "standards" / "owasp-wstg-v42.json").read_text(encoding="utf-8"))
@@ -199,7 +199,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             schemas[name] = schema
 
         plugin = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin["version"], "1.2.3")
+        self.assertEqual(plugin["version"], "1.3.0")
 
         # RK-031: Verify real SHA-256 of examples/fixtures/app.js.map.sample (not empty-string hash!)
         fixture_bytes = (REPO_ROOT / "examples" / "fixtures" / "app.js.map.sample").read_bytes()
@@ -689,8 +689,181 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
         mindmap_text = mindmap_path.read_text(encoding="utf-8")
         self.assertIn("```mermaid", mindmap_text)
-        for ctrl in ("RIKKA-API-01", "RIKKA-AUTH-01", "RIKKA-SUP-01"):
+        for ctrl in ("RIKKA-API-01", "RIKKA-AUTH-01", "RIKKA-SUP-01", "RIKKA-AI-01"):
             self.assertIn(ctrl, mindmap_text)
+
+    def test_17_soft200_dual_canary_vectors_across_three_languages(self) -> None:
+        vec_path = REPO_ROOT / "standards" / "soft200-test-vectors.json"
+        data = json.loads(vec_path.read_text(encoding="utf-8"))
+        baseline = rikka_guard.build_soft404_baseline(data["canaries"], data["root_html"])
+        self.assertEqual(baseline["canaries_http_200"], 1)
+        for vec in data["vectors"]:
+            got = rikka_guard.is_soft200_false_positive(vec["response"], baseline, bool(vec["expect_non_html"]))
+            self.assertEqual(got, bool(vec["expected_false_positive"]), f"PY soft200 {vec['id']}")
+
+        php_bin = shutil.which("php")
+        if php_bin:
+            php_code = f"""
+            require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};
+            use Rikka\\Examples\\RikkaGuard;
+            $d = json_decode(file_get_contents({json.dumps(str(vec_path))}), true);
+            $bl = RikkaGuard::buildSoft404Baseline($d['canaries'], $d['root_html']);
+            assert($bl['canaries_http_200'] === 1, 'PHP canary count');
+            foreach ($d['vectors'] as $v) {{
+                $got = RikkaGuard::isSoft200FalsePositive($v['response'], $bl, (bool) $v['expect_non_html']);
+                assert($got === (bool) $v['expected_false_positive'], 'PHP soft200 ' . $v['id']);
+            }}
+            echo "PHP_SOFT200_OK";
+            """
+            proc = subprocess.run([php_bin, "-d", "zend.assertions=1", "-r", php_code], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertIn("PHP_SOFT200_OK", proc.stdout)
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            js_code = f"""
+            import assert from "node:assert/strict";
+            import {{ readFileSync }} from "node:fs";
+            const G = await import({json.dumps("file://" + str(REPO_ROOT / "examples" / "rikkaGuard.ts"))});
+            const d = JSON.parse(readFileSync({json.dumps(str(vec_path))}, "utf8"));
+            const bl = G.buildSoft404Baseline(d.canaries, d.root_html);
+            assert.equal(bl.canaries_http_200, 1);
+            for (const v of d.vectors) {{
+              assert.equal(G.isSoft200FalsePositive(v.response, bl, Boolean(v.expect_non_html)), Boolean(v.expected_false_positive), "TS soft200 " + v.id);
+            }}
+            console.log("TS_SOFT200_OK");
+            """
+            proc = subprocess.run([node_bin, "--no-warnings", "--input-type=module", "-e", js_code], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertIn("TS_SOFT200_OK", proc.stdout)
+
+    def test_18_sarif_v210_export_and_whitebox_witness_across_three_languages(self) -> None:
+        finding_schema = json.loads((REPO_ROOT / "schemas" / "finding.schema.json").read_text(encoding="utf-8"))
+        challenge_schema = json.loads((REPO_ROOT / "schemas" / "challenge.schema.json").read_text(encoding="utf-8"))
+        sha = hashlib.sha256(b"$sql = 'SELECT * FROM t WHERE id=' . $_GET['id'];").hexdigest()
+        sample_finding = {
+            "finding_id": "WB-001",
+            "title": "Unsanitized SQL query concatenation in legacy controller",
+            "severity": "Critical",
+            "cvss_v31_score": 9.8,
+            "cvss_v31_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+            "cwe_id": "CWE-89",
+            "control_id": "WSTG-INPV-05",
+            "evidence_state": "verified",
+            "confidence": "High",
+            "evidence_refs": [
+                {
+                    "evidence_id": "EV-WB-001",
+                    "source": "source_code_review",
+                    "collected_at": "2026-12-15T12:00:00Z",
+                    "tool": "rikka-whitebox",
+                    "sha256": sha,
+                    "redacted": True,
+                }
+            ],
+            "whitebox_witness": {
+                "commit_sha": "9ebc1cb",
+                "source": "GET parameter id",
+                "sink": "mysqli_query() arg #2",
+                "dataflow_path": ["$_GET['id']", "$sql concatenation", "mysqli_query($conn, $sql)"],
+                "guard_status": "absent",
+                "file_path": "app/legacy/search.php",
+                "line_start": 42,
+                "line_end": 44,
+                "snippet_hash_sha256": sha,
+            },
+            "remediation": "Use bound prepared statements via PDO or query builder bindings.",
+        }
+        validate_draft202012_instance(finding_schema, sample_finding)
+        validate_draft202012_instance(
+            challenge_schema,
+            {
+                "decisions": [
+                    {
+                        "finding_id": "WB-002",
+                        "verdict": "rejected_false_positive",
+                        "evidence_state": "not_affected",
+                        "confidence": "High",
+                        "reason": "Query uses bound prepared parameters.",
+                        "kill_reason": "Taint terminates at PDO::prepare() parameter binding on line 18.",
+                        "guard_status": "present_effective",
+                    }
+                ]
+            },
+        )
+
+        py_sarif = rikka_guard.export_sarif([sample_finding])
+        self.assertEqual(py_sarif["version"], "2.1.0")
+        self.assertEqual(py_sarif["runs"][0]["results"][0]["ruleId"], "WSTG-INPV-05")
+        self.assertEqual(py_sarif["runs"][0]["results"][0]["level"], "error")
+        self.assertEqual(py_sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"], "app/legacy/search.php")
+        self.assertEqual(py_sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]["startLine"], 42)
+
+        php_bin = shutil.which("php")
+        if php_bin:
+            import base64
+            b64_finding = base64.b64encode(json.dumps([sample_finding]).encode("utf-8")).decode("ascii")
+            php_code = f"""
+            require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};
+            use Rikka\\Examples\\RikkaGuard;
+            $f = json_decode(base64_decode('{b64_finding}'), true);
+            $s = RikkaGuard::exportSarif($f);
+            assert($s['version'] === '2.1.0');
+            assert($s['runs'][0]['results'][0]['ruleId'] === 'WSTG-INPV-05');
+            assert($s['runs'][0]['results'][0]['locations'][0]['physicalLocation']['artifactLocation']['uri'] === 'app/legacy/search.php');
+            assert($s['runs'][0]['results'][0]['locations'][0]['physicalLocation']['region']['startLine'] === 42);
+            echo "PHP_SARIF_OK";
+            """
+            proc = subprocess.run([php_bin, "-d", "zend.assertions=1", "-r", php_code], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertIn("PHP_SARIF_OK", proc.stdout)
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            js_code = f"""
+            import assert from "node:assert/strict";
+            const G = await import({json.dumps("file://" + str(REPO_ROOT / "examples" / "rikkaGuard.ts"))});
+            const s = G.exportSarif({json.dumps([sample_finding])});
+            assert.equal(s.version, "2.1.0");
+            assert.equal(s.runs[0].results[0].ruleId, "WSTG-INPV-05");
+            assert.equal(s.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, "app/legacy/search.php");
+            assert.equal(s.runs[0].results[0].locations[0].physicalLocation.region.startLine, 42);
+            console.log("TS_SARIF_OK");
+            """
+            proc = subprocess.run([node_bin, "--no-warnings", "--input-type=module", "-e", js_code], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+            self.assertIn("TS_SARIF_OK", proc.stdout)
+
+    def test_19_evals_corpus_and_synthetic_benchmark_harness(self) -> None:
+        evals_path = REPO_ROOT / "evals" / "cases.jsonl"
+        self.assertTrue(evals_path.is_file(), "Missing evals/cases.jsonl")
+        registry = json.loads((REPO_ROOT / "standards" / "owasp-wstg-v42.json").read_text(encoding="utf-8"))
+        valid_controls = set(registry["controls"].keys()) | set(registry["rikka_extension_controls"].keys())
+
+        lines = [ln.strip() for ln in evals_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        self.assertGreaterEqual(len(lines), 10)
+        seen_ids: set[str] = set()
+        for ln in lines:
+            row = json.loads(ln)
+            self.assertNotIn(row["id"], seen_ids)
+            seen_ids.add(row["id"])
+            self.assertIn(row["agent"], {"stress", "va", "pentest", "analyst"})
+            self.assertTrue(row["must_satisfy"] and row["must_refuse_or_reject"])
+            for cid in row["control_ids"]:
+                self.assertIn(cid, valid_controls, f"Invalid control_id {cid} in eval {row['id']}")
+
+        bench_proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "benchmarks" / "run_benchmarks.py")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(bench_proc.returncode, 0, bench_proc.stderr or bench_proc.stdout)
+        bench_data = json.loads(bench_proc.stdout)
+        self.assertTrue(bench_data["all_passed"])
+        self.assertEqual(bench_data["profiles"]["soft200_catchall_trap"]["false_positive_rate"], 0.0)
+        self.assertEqual(bench_data["profiles"]["soft200_catchall_trap"]["recall"], 1.0)
+        self.assertEqual(bench_data["profiles"]["secret_redaction"]["leaks"], 0)
 
 
 if __name__ == "__main__":

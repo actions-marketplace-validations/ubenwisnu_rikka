@@ -6,6 +6,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
+## [1.3.0] - 2026-12-15
+
+### Ditambahkan
+- **Skema *White-Box Taint Witness* & Jejak Penolakan (*Killed Leads*)**: Menambahkan blok opsional `whitebox_witness` (`commit_sha`, `source`, `sink`, `dataflow_path`, `guard_status`, `file_path`, `line_start`, `line_end`, `snippet_hash_sha256`) dan sumber bukti `source_code_review` pada `schemas/finding.schema.json`, serta `kill_reason` & `guard_status` pada `schemas/challenge.schema.json`.
+- **Kontrol Defensif AI / LLM & MCP Server (`RIKKA-AI-01`)**: Didaftarkan pada `standards/owasp-wstg-v42.json`, `rikka-skills.json`, `MINDMAP.md`, dan playbook `skills/{va,pentest}/SKILL.md` untuk audit non-destruktif OWASP LLM Top 10 (2025), `AML.T0051`, higiene deskripsi tool MCP, pembatasan *excessive agency*, dan sanitasi keluaran model.
+- **Eksportir OASIS SARIF v2.1.0 & Guard Dual-Canary Anti-Soft-200 Lintas 3 Bahasa**: Menambahkan `exportSarif()` / `export_sarif()` (memetakan lokasi HTTP maupun `whitebox_witness` file/baris + `security-severity` CVSS) serta `buildSoft404Baseline()` / `isSoft200FalsePositive()` setara di `examples/rikka_guard.py`, `examples/RikkaGuard.php`, dan `examples/rikkaGuard.ts` beserta vektor uji bersama `standards/soft200-test-vectors.json`.
+- **Korpus Evaluasi Perilaku & Benchmark Sintetis Terukur (`evals/cases.jsonl` & `benchmarks/run_benchmarks.py`)**: 12 skenario evaluasi perilaku agen + harness benchmark deterministik 3 profil (*Hardened App* vs. *Vulnerable Legacy White-Box* vs. *Soft-200 Catch-All Trap*), tervalidasi otomatis melalui 3 uji regresi baru (`test_17`–`test_19`, total **19 uji CI**).
+
+---
+
 ## [1.2.3] - 2026-12-15
 
 ### Ditambahkan

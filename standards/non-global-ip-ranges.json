@@ -1,6 +1,6 @@
 {
   "standard": "Rikka Non-Global IP Range Registry (IANA special-purpose, conservative)",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "source": "IANA IPv4/IPv6 Special-Purpose Address Registries; ranges that are not globally reachable, deprecated, or unsafe as SSRF targets.",
   "ipv4": [
     "0.0.0.0/8",

@@ -1,6 +1,6 @@
 {
   "standard": "Rikka Non-Destructive Read-Only Path Token Blocklist",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "description": "Single source of truth for state-mutating, administrative-action, and destructive tokens forbidden inside candidate read-only GET/HEAD/OPTIONS paths. Evaluated after multi-pass URL decoding, camelCase splitting, delimiter splitting ([._-]), and concatenated-affix matching.",
   "tokens": [
     "artisan",

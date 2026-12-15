@@ -6,7 +6,7 @@ description: >
   OS-distro backport confidence grading, client-side supply-chain hygiene, RPKI, and Post-Quantum TLS.
 layer: skill
 agent: va
-version: 1.2.3
+version: 1.3.0
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-15
@@ -84,6 +84,10 @@ All checks below remain strictly read-only and non-destructive; never issue stat
 - **Supply-Chain, Dependency Lockfile SBOM & CI/CD Audit (`RIKKA-SUP-01`, `RIKKA-CLNT-01`)**:
   - When authorized repository, container, or lockfile access is available (White-Box / Grey-Box), generate CycloneDX/SPDX SBOMs from lockfiles (`composer.lock`, `package-lock.json`, `pnpm-lock.yaml`, `requirements.txt`, `go.sum`, `Cargo.lock`) and correlate findings via **Trivy** or **OSV-Scanner** against **CISA KEV** and **FIRST EPSS**.
   - Flag End-of-Life (EOL) runtimes, frameworks, and frontend libraries (`CWE-1104`), unpinned third-party CDN scripts lacking Subresource Integrity (`SRI`, `CWE-829`), exposed production `.js.map` source maps (`CWE-540`), hardcoded secrets (always redacted at collector ingress, `CWE-798`), and CI/CD workflows lacking commit-SHA action pinning or least-privilege `permissions: read`.
+- **AI / LLM & MCP Server Defensive Audit (`RIKKA-AI-01`)**:
+  - Passively audit AI/LLM endpoints and Model Context Protocol (MCP) servers for unauthenticated tool exposure, untrusted data mixed into system prompts without delimiter fencing (`MITRE ATLAS AML.T0051`), overly broad write/shell tool permissions (excessive agency), unredacted secrets in LLM telemetry/prompts, and unsanitized model output rendering (XSS/SSRF).
+- **White-Box Taint Witness & SARIF v2.1.0 Provenance (`schemas/finding.schema.json`)**:
+  - When reporting White-Box source-code findings, attach a structured `whitebox_witness` object (`commit_sha`, `source`, `sink`, `dataflow_path`, `guard_status`, `file_path`, `line_start`, `snippet_hash_sha256`), and record ruled-out leads with explicit `kill_reason` & `guard_status` in `schemas/challenge.schema.json` so findings export cleanly to **OASIS SARIF v2.1.0**.
 
 ---
 
