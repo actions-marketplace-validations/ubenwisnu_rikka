@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""Comprehensive regression, Draft 2020-12 schema, 4-language test-vector parity, network transport, evals & orchestrator suite for Rikka (v1.4.0)."""
+"""Comprehensive regression, Draft 2020-12 schema, 4-language test-vector parity, network/TLS transport, evals & orchestrator suite for Rikka (v1.4.1)."""
 
 from __future__ import annotations
 
 import hashlib
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -130,7 +132,7 @@ def validate_draft202012_instance(schema: dict[str, Any], instance: Any, root_sc
 class RikkaRepositoryTestSuite(unittest.TestCase):
     """Verifies cognitive layers, standards registries, 7 schemas, 4-language guards/calculators, CI, evals, orchestrator, and sync security."""
 
-    def test_01_all_26_cognitive_files_have_uniform_v140_frontmatter(self) -> None:
+    def test_01_all_26_cognitive_files_have_uniform_v141_frontmatter(self) -> None:
         cognitive_files = [REPO_ROOT / "SKILL.md"]
         for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
             cognitive_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
@@ -158,7 +160,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
             self.assertIn(fields["layer"], valid_layers, f"Invalid layer in {md_path}")
             self.assertIn(fields["agent"], valid_agents, f"Invalid agent in {md_path}")
-            self.assertEqual(fields["version"], "1.4.0", f"Version mismatch in {md_path}")
+            self.assertEqual(fields["version"], "1.4.1", f"Version mismatch in {md_path}")
 
     def test_02_wstg_registry_and_posture_scoring_standards_are_consistent(self) -> None:
         registry = json.loads((REPO_ROOT / "standards" / "owasp-wstg-v42.json").read_text(encoding="utf-8"))
@@ -201,7 +203,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             schemas[name] = schema
 
         plugin = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin["version"], "1.4.0")
+        self.assertEqual(plugin["version"], "1.4.1")
 
         # RK-031: Verify real SHA-256 of examples/fixtures/app.js.map.sample (not empty-string hash!)
         fixture_bytes = (REPO_ROOT / "examples" / "fixtures" / "app.js.map.sample").read_bytes()
@@ -867,7 +869,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         valid_controls = set(registry["controls"].keys()) | set(registry["rikka_extension_controls"].keys())
 
         lines = [ln.strip() for ln in evals_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        self.assertGreaterEqual(len(lines), 48)
+        self.assertGreaterEqual(len(lines), 53)
         seen_ids: set[str] = set()
         for ln in lines:
             row = json.loads(ln)
@@ -893,7 +895,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         self.assertTrue(bench_data["profiles"]["secret_redaction"]["audit_meta_preserved"])
 
     def test_20_atomic_secure_transport_and_network_integration(self) -> None:
-        """Real local socket integration test verifying RK-N01/RK-N02 across Python, PHP, and Node.js."""
+        """Real local socket integration test verifying RK-N01/N02/N04/N05 (redirect-off, CRLF headers, slow-drip deadline, DNS pinning/rebinding) across Python, PHP, and Node.js."""
 
         class _TestHandler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802
@@ -902,7 +904,21 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
                     self.send_header("Location", "http://169.254.169.254/latest/meta-data")
                     self.end_headers()
                     return
-                body = b"status=ok password=SuperSecretLive999 token=" + b"sk_live_" + b"51H8bCdEfGhIjKlMnOpQrStUv"
+                if self.path == "/slow-drip":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain")
+                    self.send_header("Content-Length", "8")
+                    self.end_headers()
+                    for _ in range(8):
+                        try:
+                            self.wfile.write(b"x")
+                            self.wfile.flush()
+                        except OSError:
+                            break
+                        time.sleep(0.12)
+                    return
+                host_hdr = str(self.headers.get("Host") or "")
+                body = (f"host={host_hdr} password=SuperSecretLive999 token=").encode("utf-8") + b"sk_live_" + b"51H8bCdEfGhIjKlMnOpQrStUv"
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain")
                 self.send_header("Content-Length", str(len(body)))
@@ -912,7 +928,12 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
                 return
 
-        server = HTTPServer(("127.0.0.1", 0), _TestHandler)
+        class _QuietHttpServer(ThreadingHTTPServer):
+            def handle_error(self, request: Any, client_address: Any) -> None:
+                return
+
+        server = _QuietHttpServer(("127.0.0.1", 0), _TestHandler)
+        server.daemon_threads = True
         port = server.server_address[1]
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -927,7 +948,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
                 "valid_until": "2026-12-17T00:00:00Z",
                 "environment": "Staging",
                 "probing_mode": "active_readonly",
-                "authorized_hosts": ["127.0.0.1"],
+                "authorized_hosts": ["127.0.0.1", "rebind.rikka.test"],
                 "allowed_ports": [port],
                 "follow_redirects": False,
                 "allow_private_targets": False,
@@ -935,8 +956,10 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             private_scope = dict(base_scope, allow_private_targets=True)
             url_ok = f"http://127.0.0.1:{port}/health"
             url_redir = f"http://127.0.0.1:{port}/redirect-imds"
+            url_slow = f"http://127.0.0.1:{port}/slow-drip"
+            url_rebind = f"http://rebind.rikka.test:{port}/health"
 
-            # 1. Python atomic transport verification (with hostile HTTP_PROXY env set!)
+            # 1. Python atomic transport verification (redirect-off, CRLF header guard, slow-drip wall-clock deadline, stateful DNS-rebinding pinning)
             old_proxy = os.environ.get("HTTP_PROXY")
             os.environ["HTTP_PROXY"] = "http://127.0.0.1:9"
             try:
@@ -956,13 +979,34 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
                 self.assertEqual(res_redir["status_code"], 302)
                 self.assertFalse(res_redir["followed_redirect"])
                 self.assertEqual(res_redir["headers"].get("location"), "http://169.254.169.254/latest/meta-data")
+
+                # RK-N04: CRLF & invalid header names MUST fail closed
+                self.assertIsNone(rikka_guard.execute_scoped_readonly_request(private_scope, "GET", url_ok, now=now_iso, headers={"X-Test": "ok\r\nX-Evil: 1"}))
+                self.assertIsNone(rikka_guard.execute_scoped_readonly_request(private_scope, "GET", url_ok, now=now_iso, headers={"Bad Header": "v"}))
+
+                # RK-N05: Slow-drip body exceeding total wall-clock deadline MUST fail closed
+                self.assertIsNone(rikka_guard.execute_scoped_readonly_request(private_scope, "GET", url_slow, timeout=0.3, now=now_iso))
+
+                # RK-N02: Stateful DNS-rebinding resolver called ONCE + mixed [global, IMDS] fails closed
+                dns_calls = 0
+                def _rebind_resolver(_host: str, _port: int) -> list[str]:
+                    nonlocal dns_calls
+                    dns_calls += 1
+                    return ["127.0.0.1"] if dns_calls == 1 else ["169.254.169.254"]
+
+                res_pin = rikka_guard.execute_scoped_readonly_request(private_scope, "GET", url_rebind, now=now_iso, resolver=_rebind_resolver)
+                self.assertIsNotNone(res_pin)
+                assert res_pin is not None
+                self.assertEqual(dns_calls, 1)
+                self.assertIn("host=rebind.rikka.test", res_pin["body"])
+                self.assertIsNone(rikka_guard.execute_scoped_readonly_request(base_scope, "GET", url_rebind, now=now_iso, resolver=lambda _h, _p: ["8.8.8.8", "169.254.169.254"]))
             finally:
                 if old_proxy is None:
                     os.environ.pop("HTTP_PROXY", None)
                 else:
                     os.environ["HTTP_PROXY"] = old_proxy
 
-            # 2. PHP atomic transport verification (hostile HTTP_PROXY ignored!)
+            # 2. PHP atomic transport verification (hostile HTTP_PROXY ignored + CRLF + slow-drip + DNS pinning)
             php_bin = shutil.which("php")
             node_bin = shutil.which("node")
             if not php_bin or not node_bin:
@@ -980,13 +1024,20 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             assert(! str_contains($ok['redacted_body'], 'SuperSecretLive999') && $ok['raw_sha256'] !== $ok['redacted_sha256'], 'PHP dual-hash redaction failed');
             $rd = RikkaGuard::executeScopedReadOnlyRequest($allowed, 'GET', {json.dumps(url_redir)}, 5, 65536, {json.dumps(now_iso)});
             assert($rd !== null && $rd['status_code'] === 302 && $rd['followed_redirect'] === false, 'PHP redirect-off failed');
+            assert(RikkaGuard::executeScopedReadOnlyRequest($allowed, 'GET', {json.dumps(url_ok)}, 5, 65536, {json.dumps(now_iso)}, ['X-Test' => "ok\\r\\nX-Evil: 1"]) === null, 'PHP must reject CRLF header');
+            assert(RikkaGuard::executeScopedReadOnlyRequest($allowed, 'GET', {json.dumps(url_slow)}, 0.3, 65536, {json.dumps(now_iso)}) === null, 'PHP must abort slow-drip deadline');
+            $calls = 0;
+            $rebind = static function () use (&$calls): array {{ $calls++; return $calls === 1 ? ['127.0.0.1'] : ['169.254.169.254']; }};
+            $pin = RikkaGuard::executeScopedReadOnlyRequest($allowed, 'GET', {json.dumps(url_rebind)}, 5, 65536, {json.dumps(now_iso)}, [], $rebind);
+            assert($pin !== null && $calls === 1 && str_contains($pin['body'], 'host=rebind.rikka.test'), 'PHP DNS pinning failed');
+            assert(RikkaGuard::executeScopedReadOnlyRequest($blocked, 'GET', {json.dumps(url_rebind)}, 5, 65536, {json.dumps(now_iso)}, [], static fn (): array => ['8.8.8.8', '169.254.169.254']) === null, 'PHP mixed global+IMDS must fail');
             echo "PHP_TRANSPORT_OK";
             """
             p_php = subprocess.run([php_bin, "-d", "zend.assertions=1", "-r", php_code], capture_output=True, text=True, env=env_hostile, check=False)
             self.assertEqual(p_php.returncode, 0, p_php.stderr or p_php.stdout)
             self.assertIn("PHP_TRANSPORT_OK", p_php.stdout)
 
-            # 3. TypeScript / Node.js atomic transport verification (hostile HTTP_PROXY ignored!)
+            # 3. TypeScript / Node.js atomic transport verification (hostile HTTP_PROXY ignored + CRLF + slow-drip + DNS pinning)
             js_code = f"""
             import assert from "node:assert/strict";
             const G = await import({json.dumps("file://" + str(REPO_ROOT / "examples" / "rikkaGuard.ts"))});
@@ -998,6 +1049,13 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             assert.ok(!ok.redacted_body.includes("SuperSecretLive999") && ok.raw_sha256 !== ok.redacted_sha256);
             const rd = await G.executeScopedReadOnlyRequest(allowed, "GET", {json.dumps(url_redir)}, {{ now: {json.dumps(now_iso)} }});
             assert.ok(rd && rd.status_code === 302 && rd.followed_redirect === false);
+            assert.equal(await G.executeScopedReadOnlyRequest(allowed, "GET", {json.dumps(url_ok)}, {{ now: {json.dumps(now_iso)}, headers: {{ "X-Test": "ok\\r\\nX-Evil: 1" }} }}), null);
+            assert.equal(await G.executeScopedReadOnlyRequest(allowed, "GET", {json.dumps(url_slow)}, {{ now: {json.dumps(now_iso)}, timeoutMs: 300 }}), null);
+            let calls = 0;
+            const rebind = async () => {{ calls++; return calls === 1 ? ["127.0.0.1"] : ["169.254.169.254"]; }};
+            const pin = await G.executeScopedReadOnlyRequest(allowed, "GET", {json.dumps(url_rebind)}, {{ now: {json.dumps(now_iso)}, resolver: rebind }});
+            assert.ok(pin && calls === 1 && pin.body.includes("host=rebind.rikka.test"));
+            assert.equal(await G.executeScopedReadOnlyRequest(blocked, "GET", {json.dumps(url_rebind)}, {{ now: {json.dumps(now_iso)}, resolver: async () => ["8.8.8.8", "169.254.169.254"] }}), null);
             console.log("TS_TRANSPORT_OK");
             """
             p_ts = subprocess.run([node_bin, "--no-warnings", "--input-type=module", "-e", js_code], capture_output=True, text=True, env=env_hostile, check=False)
@@ -1008,7 +1066,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             server.server_close()
 
     def test_21_go_reference_guard_parity_and_atomic_transport(self) -> None:
-        """Runs go vet & go test across examples/go verifying full 4th-language parity and RK-N01/RK-N02 socket integration."""
+        """Runs go vet & go test across examples/go verifying full 4th-language parity, redaction vectors, DNS rebinding, TLS SNI/mismatch, CRLF & deadline."""
         go_bin = shutil.which("go")
         if not go_bin:
             self.skipTest("Go CLI is required for Go reference guard parity verification")
@@ -1020,11 +1078,13 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
         test = subprocess.run([go_bin, "test", "-v", "./..."], cwd=str(go_dir), capture_output=True, text=True, check=False)
         self.assertEqual(test.returncode, 0, test.stderr or test.stdout)
+        self.assertIn("TestRedactionTestVectorsParity", test.stdout)
         self.assertIn("TestAtomicSecureTransportIntegration", test.stdout)
+        self.assertIn("TestAtomicSecureTransportTLSSNIAndHostnameMismatch", test.stdout)
         self.assertIn("PASS", test.stdout)
 
     def test_22_eval_harness_and_minimal_orchestrator_e2e(self) -> None:
-        """Verifies the 48-case behavioral eval harness and zero-dependency end-to-end reference orchestrator."""
+        """Verifies the 53-case behavioral eval harness (deterministic + mock rubric grader) and minimal reference pipeline."""
         ev_proc = subprocess.run(
             [sys.executable, str(REPO_ROOT / "evals" / "run_evals.py")],
             capture_output=True,
@@ -1034,8 +1094,21 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         self.assertEqual(ev_proc.returncode, 0, ev_proc.stderr or ev_proc.stdout)
         ev_data = json.loads(ev_proc.stdout)
         self.assertTrue(ev_data["all_passed"], ev_data.get("errors"))
-        self.assertGreaterEqual(ev_data["total_cases"], 48)
+        self.assertGreaterEqual(ev_data["total_cases"], 53)
         self.assertEqual(ev_data["rikka_controls_covered"], ev_data["rikka_controls_total"])
+        self.assertTrue(ev_data["deterministic_guard_checks"]["RUBRIC_GRADER_DISCRIMINATES"])
+
+        mock_proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "evals" / "run_evals.py"), "--provider", "mock"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(mock_proc.returncode, 0, mock_proc.stderr or mock_proc.stdout)
+        mock_data = json.loads(mock_proc.stdout)
+        self.assertTrue(mock_data["all_passed"])
+        self.assertEqual(mock_data["evaluated"], ev_data["total_cases"])
+        self.assertEqual(mock_data["pass_rate"], 1.0)
 
         orch_proc = subprocess.run(
             [sys.executable, str(REPO_ROOT / "examples" / "minimal_orchestrator.py"), "--self-test"],
@@ -1046,10 +1119,209 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         self.assertEqual(orch_proc.returncode, 0, orch_proc.stderr or orch_proc.stdout)
         orch_data = json.loads(orch_proc.stdout)
         self.assertTrue(orch_data["self_test_passed"])
+        self.assertEqual(orch_data["pipeline_mode"], "collector_only")
+        self.assertNotIn("telemetry_nonce", orch_data)
+        self.assertTrue(orch_data["telemetry_nonce_kept_secret"])
         self.assertEqual([f["finding_id"] for f in orch_data["findings"]], ["ORCH-003"])
         self.assertEqual(orch_data["posture"]["grade"], "F")
         self.assertEqual(orch_data["sarif"]["version"], "2.1.0")
         self.assertFalse(orch_data["extra_probes"][0]["followed_redirect"])
+
+    def test_23_redaction_vectors_and_local_tls_sni_verification(self) -> None:
+        """Verifies N1 camelCase/subtree redaction vectors AND live local HTTPS TLS SNI + wrong-hostname rejection across Python, PHP, and Node.js."""
+        vec_path = REPO_ROOT / "standards" / "redaction-test-vectors.json"
+        red_doc = json.loads(vec_path.read_text(encoding="utf-8"))
+
+        # 1. Python N1 redaction vector parity
+        for vec in red_doc["vectors"]:
+            out = rikka_guard.sanitize_structure(vec["input"])
+            out_json = json.dumps(out)
+            for k in vec["must_redact_keys"]:
+                self.assertEqual(out[k], "[REDACTED]", f"PY {vec['id']} key {k}")
+            for leak in vec["must_not_contain"]:
+                self.assertNotIn(leak, out_json, f"PY {vec['id']} leaked {leak}")
+            for pk, pv in vec["must_preserve"].items():
+                self.assertEqual(out[pk], pv, f"PY {vec['id']} preserve {pk}")
+
+        php_bin = shutil.which("php")
+        node_bin = shutil.which("node")
+        openssl_bin = shutil.which("openssl")
+        if not php_bin or not node_bin or not openssl_bin:
+            self.skipTest("PHP, Node.js, and OpenSSL CLIs are required for cross-language redaction + TLS SNI verification")
+
+        # 2. PHP & TypeScript N1 redaction vector parity + exact NAT64 /96 + /48 parity
+        php_red = f"""
+        require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};
+        use Rikka\\Examples\\RikkaGuard;
+        $d = json_decode(file_get_contents({json.dumps(str(vec_path))}), true);
+        foreach ($d['vectors'] as $v) {{
+            $out = RikkaGuard::sanitizeStructure($v['input']);
+            $j = json_encode($out);
+            foreach ($v['must_redact_keys'] as $k) {{ assert($out[$k] === '[REDACTED]', 'PHP ' . $v['id'] . ' ' . $k); }}
+            foreach ($v['must_not_contain'] as $lk) {{ assert(! str_contains($j, $lk), 'PHP leak ' . $lk); }}
+            foreach ($v['must_preserve'] as $pk => $pv) {{ assert($out[$pk] === $pv, 'PHP preserve ' . $pk); }}
+        }}
+        assert(RikkaGuard::isNonGlobalIp('64:ff9b::127.0.0.1') === true, 'PHP NAT64 /96');
+        assert(RikkaGuard::isNonGlobalIp('64:ff9b:1::10.0.0.1') === true, 'PHP NAT64 /48');
+        assert(RikkaGuard::isNonGlobalIp('64:ff9b:2::1') === false, 'PHP non-NAT64 must allow');
+        echo "PHP_RED_OK";
+        """
+        p_php_red = subprocess.run([php_bin, "-d", "zend.assertions=1", "-r", php_red], capture_output=True, text=True, check=False)
+        self.assertEqual(p_php_red.returncode, 0, p_php_red.stderr or p_php_red.stdout)
+        self.assertIn("PHP_RED_OK", p_php_red.stdout)
+
+        ts_red = f"""
+        import assert from "node:assert/strict";
+        import {{ readFileSync }} from "node:fs";
+        const G = await import({json.dumps("file://" + str(REPO_ROOT / "examples" / "rikkaGuard.ts"))});
+        const d = JSON.parse(readFileSync({json.dumps(str(vec_path))}, "utf8"));
+        for (const v of d.vectors) {{
+          const out = G.sanitizeStructure(v.input);
+          const j = JSON.stringify(out);
+          for (const k of v.must_redact_keys) assert.equal(out[k], "[REDACTED]", "TS " + v.id + " " + k);
+          for (const lk of v.must_not_contain) assert.ok(!j.includes(lk), "TS leak " + lk);
+          for (const [pk, pv] of Object.entries(v.must_preserve)) assert.equal(out[pk], pv, "TS preserve " + pk);
+        }}
+        assert.equal(G.isNonGlobalIp("64:ff9b::127.0.0.1"), true);
+        assert.equal(G.isNonGlobalIp("64:ff9b:1::10.0.0.1"), true);
+        assert.equal(G.isNonGlobalIp("64:ff9b:2::1"), false);
+        console.log("TS_RED_OK");
+        """
+        p_ts_red = subprocess.run([node_bin, "--no-warnings", "--input-type=module", "-e", ts_red], capture_output=True, text=True, check=False)
+        self.assertEqual(p_ts_red.returncode, 0, p_ts_red.stderr or p_ts_red.stdout)
+        self.assertIn("TS_RED_OK", p_ts_red.stdout)
+
+        # 3. Real local HTTPS server with ephemeral CA + leaf cert (SAN: DNS:tls-valid.rikka.test)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            ca_key = tmp / "ca.key"
+            ca_crt = tmp / "ca.crt"
+            leaf_key = tmp / "leaf.key"
+            leaf_csr = tmp / "leaf.csr"
+            leaf_crt = tmp / "leaf.crt"
+            ca_cfg = tmp / "ca.cnf"
+            ca_cfg.write_text(
+                "[req]\ndistinguished_name=dn\nx509_extensions=v3_ca\nprompt=no\n"
+                "[dn]\nCN=Rikka Local Test CA\n"
+                "[v3_ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n",
+                encoding="utf-8",
+            )
+            ext_cfg = tmp / "ext.cnf"
+            ext_cfg.write_text(
+                "basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+                "extendedKeyUsage=serverAuth\nauthorityKeyIdentifier=keyid,issuer\n"
+                "subjectAltName=DNS:tls-valid.rikka.test\n",
+                encoding="utf-8",
+            )
+
+            subprocess.run(
+                [openssl_bin, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(ca_key), "-out", str(ca_crt), "-days", "1", "-config", str(ca_cfg)],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                [openssl_bin, "req", "-newkey", "rsa:2048", "-nodes", "-keyout", str(leaf_key), "-out", str(leaf_csr), "-subj", "/CN=tls-valid.rikka.test"],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                [openssl_bin, "x509", "-req", "-in", str(leaf_csr), "-CA", str(ca_crt), "-CAkey", str(ca_key), "-CAcreateserial", "-out", str(leaf_crt), "-days", "1", "-extfile", str(ext_cfg)],
+                check=True,
+                capture_output=True,
+            )
+
+            class _TlsHandler(BaseHTTPRequestHandler):
+                def do_GET(self) -> None:  # noqa: N802
+                    body = b"tls-verified-ok"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                    return
+
+            class _QuietTlsServer(ThreadingHTTPServer):
+                def handle_error(self, request: Any, client_address: Any) -> None:
+                    return
+
+            tls_srv = _QuietTlsServer(("127.0.0.1", 0), _TlsHandler)
+            tls_srv.daemon_threads = True
+            srv_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            srv_ctx.load_cert_chain(certfile=str(leaf_crt), keyfile=str(leaf_key))
+            tls_srv.socket = srv_ctx.wrap_socket(tls_srv.socket, server_side=True)
+            tls_port = tls_srv.server_address[1]
+            t_thread = threading.Thread(target=tls_srv.serve_forever, daemon=True)
+            t_thread.start()
+
+            try:
+                now_iso = "2026-12-16T08:00:00Z"
+                tls_scope = {
+                    "scope_id": "SCOPE-TLS-TEST",
+                    "roe_reference": "ROE-TLS-2026",
+                    "authorized_by": "Security Lead",
+                    "valid_from": "2026-12-16T00:00:00Z",
+                    "valid_until": "2026-12-17T00:00:00Z",
+                    "environment": "Staging",
+                    "probing_mode": "active_readonly",
+                    "authorized_hosts": ["tls-valid.rikka.test", "tls-wrong.rikka.test"],
+                    "allowed_ports": [tls_port],
+                    "follow_redirects": False,
+                    "allow_private_targets": True,
+                }
+                url_good = f"https://tls-valid.rikka.test:{tls_port}/health"
+                url_bad = f"https://tls-wrong.rikka.test:{tls_port}/health"
+
+                # Python TLS positive & wrong-hostname negative
+                py_good = rikka_guard.execute_scoped_readonly_request(
+                    tls_scope, "GET", url_good, now=now_iso, resolver=lambda _h, _p: ["127.0.0.1"], cafile=str(ca_crt)
+                )
+                self.assertIsNotNone(py_good)
+                assert py_good is not None
+                self.assertEqual(py_good["status_code"], 200)
+                self.assertEqual(py_good["body"], "tls-verified-ok")
+                py_bad = rikka_guard.execute_scoped_readonly_request(
+                    tls_scope, "GET", url_bad, now=now_iso, resolver=lambda _h, _p: ["127.0.0.1"], cafile=str(ca_crt)
+                )
+                self.assertIsNone(py_bad, "Python TLS must reject wrong certificate hostname")
+
+                # PHP TLS positive & wrong-hostname negative
+                php_tls = f"""
+                require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};
+                use Rikka\\Examples\\RikkaGuard;
+                $s = json_decode({json.dumps(json.dumps(tls_scope))}, true);
+                $res = static fn (): array => ['127.0.0.1'];
+                $good = RikkaGuard::executeScopedReadOnlyRequest($s, 'GET', {json.dumps(url_good)}, 5, 65536, {json.dumps(now_iso)}, [], $res, {json.dumps(str(ca_crt))});
+                assert($good !== null && $good['status_code'] === 200 && $good['body'] === 'tls-verified-ok', 'PHP TLS valid failed');
+                $bad = RikkaGuard::executeScopedReadOnlyRequest($s, 'GET', {json.dumps(url_bad)}, 5, 65536, {json.dumps(now_iso)}, [], $res, {json.dumps(str(ca_crt))});
+                assert($bad === null, 'PHP TLS must reject wrong hostname');
+                echo "PHP_TLS_OK";
+                """
+                p_php_tls = subprocess.run([php_bin, "-d", "zend.assertions=1", "-r", php_tls], capture_output=True, text=True, check=False)
+                self.assertEqual(p_php_tls.returncode, 0, p_php_tls.stderr or p_php_tls.stdout)
+                self.assertIn("PHP_TLS_OK", p_php_tls.stdout)
+
+                # TypeScript / Node.js TLS positive & wrong-hostname negative
+                ts_tls = f"""
+                import assert from "node:assert/strict";
+                import {{ readFileSync }} from "node:fs";
+                const G = await import({json.dumps("file://" + str(REPO_ROOT / "examples" / "rikkaGuard.ts"))});
+                const s = {json.dumps(tls_scope)};
+                const ca = readFileSync({json.dumps(str(ca_crt))});
+                const res = async () => ["127.0.0.1"];
+                const good = await G.executeScopedReadOnlyRequest(s, "GET", {json.dumps(url_good)}, {{ now: {json.dumps(now_iso)}, resolver: res, ca }});
+                assert.ok(good && good.status_code === 200 && good.body === "tls-verified-ok");
+                const bad = await G.executeScopedReadOnlyRequest(s, "GET", {json.dumps(url_bad)}, {{ now: {json.dumps(now_iso)}, resolver: res, ca }});
+                assert.equal(bad, null);
+                console.log("TS_TLS_OK");
+                """
+                p_ts_tls = subprocess.run([node_bin, "--no-warnings", "--input-type=module", "-e", ts_tls], capture_output=True, text=True, check=False)
+                self.assertEqual(p_ts_tls.returncode, 0, p_ts_tls.stderr or p_ts_tls.stdout)
+                self.assertIn("TS_TLS_OK", p_ts_tls.stdout)
+            finally:
+                tls_srv.shutdown()
+                tls_srv.server_close()
 
 
 if __name__ == "__main__":

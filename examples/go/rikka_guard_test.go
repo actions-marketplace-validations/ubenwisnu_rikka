@@ -1,9 +1,17 @@
 package rikkaguard
 
 import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/json"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -292,17 +300,74 @@ func TestSoft200AndTelemetryAndSarifParity(t *testing.T) {
 	}
 }
 
+func TestRedactionTestVectorsParity(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "standards", "redaction-test-vectors.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Vectors []struct {
+			ID             string         `json:"id"`
+			Input          map[string]any `json:"input"`
+			MustRedactKeys []string       `json:"must_redact_keys"`
+			MustNotContain []string       `json:"must_not_contain"`
+			MustPreserve   map[string]any `json:"must_preserve"`
+		} `json:"vectors"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, vec := range doc.Vectors {
+		out := SanitizeStructure(vec.Input, 4096, 12, 0, 50, 60).(map[string]any)
+		outJSON, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		outStr := string(outJSON)
+		for _, k := range vec.MustRedactKeys {
+			if out[k] != "[REDACTED]" {
+				t.Errorf("%s key %s expected [REDACTED], got %#v", vec.ID, k, out[k])
+			}
+		}
+		for _, leak := range vec.MustNotContain {
+			if strings.Contains(outStr, leak) {
+				t.Errorf("%s leaked forbidden value %q in %s", vec.ID, leak, outStr)
+			}
+		}
+		for pk, pv := range vec.MustPreserve {
+			if out[pk] != pv {
+				t.Errorf("%s preserve key %s: got %#v want %#v", vec.ID, pk, out[pk], pv)
+			}
+		}
+	}
+}
+
 func TestAtomicSecureTransportIntegration(t *testing.T) {
-	// Real local HTTP socket test verifying RK-N01 / RK-N02 in Go
+	// Real local HTTP socket test verifying RK-N01 / RK-N02 / RK-N04 / RK-N05 in Go
+	var seenAcceptEncoding string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAcceptEncoding = r.Header.Get("Accept-Encoding")
 		if r.URL.Path == "/redirect-imds" {
 			w.Header().Set("Location", "http://169.254.169.254/latest/meta-data")
 			w.WriteHeader(http.StatusFound)
 			return
 		}
+		if r.URL.Path == "/slow-drip" {
+			w.Header().Set("Content-Type", "text/plain")
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+			for i := 0; i < 8; i++ {
+				_, _ = w.Write([]byte("x"))
+				if flusher != nil {
+					flusher.Flush()
+				}
+				time.Sleep(120 * time.Millisecond)
+			}
+			return
+		}
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("status=ok password=SuperSecretLive999 token=sk_live_" + "51H8bCdEfGhIjKlMnOpQrStUv"))
+		_, _ = w.Write([]byte("host=" + r.Host + " password=SuperSecretLive999 token=sk_live_" + "51H8bCdEfGhIjKlMnOpQrStUv"))
 	}))
 	defer srv.Close()
 
@@ -328,7 +393,7 @@ func TestAtomicSecureTransportIntegration(t *testing.T) {
 		"valid_until":           "2026-12-17T00:00:00Z",
 		"environment":           "Staging",
 		"probing_mode":          "active_readonly",
-		"authorized_hosts":      []string{"127.0.0.1"},
+		"authorized_hosts":      []string{"127.0.0.1", "rebind.rikka.test"},
 		"allowed_ports":         []int{port},
 		"follow_redirects":      false,
 		"allow_private_targets": false,
@@ -344,13 +409,16 @@ func TestAtomicSecureTransportIntegration(t *testing.T) {
 		t.Fatal("Go transport must block loopback when allow_private_targets=false")
 	}
 
-	// 2. Authorized loopback succeeds with pinned IP, proxy ignored, secrets redacted, dual hashes distinct
+	// 2. Authorized loopback succeeds with pinned IP, proxy ignored, no auto gzip, secrets redacted
 	resOK, ok := ExecuteScopedReadOnlyRequest(privScope, "GET", srv.URL+"/health", 5*time.Second, 65536, nowISO, nil)
 	if !ok || resOK == nil {
 		t.Fatal("Go transport expected authorized 200 response")
 	}
 	if resOK.StatusCode != 200 || resOK.PinnedIP != "127.0.0.1" || resOK.FollowedRedirect {
 		t.Fatalf("unexpected 200 response metadata: %+v", resOK)
+	}
+	if seenAcceptEncoding != "" {
+		t.Fatalf("expected DisableCompression=true (empty Accept-Encoding), got %q", seenAcceptEncoding)
 	}
 	if strings.Contains(resOK.RedactedBody, "SuperSecretLive999") || resOK.RawSHA256 == resOK.RedactedSHA256 {
 		t.Fatalf("Go dual-hash redaction failed: raw=%s red=%s body=%s", resOK.RawSHA256, resOK.RedactedSHA256, resOK.RedactedBody)
@@ -363,5 +431,149 @@ func TestAtomicSecureTransportIntegration(t *testing.T) {
 	}
 	if resRedir.StatusCode != 302 || resRedir.FollowedRedirect || resRedir.Headers["location"] != "http://169.254.169.254/latest/meta-data" {
 		t.Fatalf("Go redirect enforcement failed: %+v", resRedir)
+	}
+
+	// 4. CRLF/NUL header injection MUST fail closed (RK-N04)
+	if _, ok := ExecuteScopedReadOnlyRequest(privScope, "GET", srv.URL+"/health", 5*time.Second, 65536, nowISO, map[string]string{"X-Test": "ok\r\nX-Injected: evil"}); ok {
+		t.Fatal("Go transport must reject CRLF header value")
+	}
+	if _, ok := ExecuteScopedReadOnlyRequest(privScope, "GET", srv.URL+"/health", 5*time.Second, 65536, nowISO, map[string]string{"Bad Header": "v"}); ok {
+		t.Fatal("Go transport must reject invalid header name")
+	}
+
+	// 5. Slow-drip server MUST fail closed within total wall-clock deadline (RK-N05)
+	t0 := time.Now()
+	if _, ok := ExecuteScopedReadOnlyRequest(privScope, "GET", srv.URL+"/slow-drip", 300*time.Millisecond, 65536, nowISO, nil); ok {
+		t.Fatal("Go transport must abort slow-drip response exceeding wall-clock deadline")
+	}
+	if elapsed := time.Since(t0); elapsed > 1200*time.Millisecond {
+		t.Fatalf("slow-drip deadline took too long: %v", elapsed)
+	}
+
+	// 6. DNS pinning & rebinding simulation (RK-N02): resolver called ONCE, mixed global+private fails closed
+	calls := 0
+	rebindResolver := func(_ context.Context, host string) ([]string, error) {
+		calls++
+		if calls == 1 {
+			return []string{"127.0.0.1"}, nil
+		}
+		return []string{"169.254.169.254"}, nil
+	}
+	resPin, ok := ExecuteScopedReadOnlyRequestWithOptions(
+		privScope, "GET", "http://rebind.rikka.test:"+portStr+"/health", 5*time.Second, 65536, nowISO, nil,
+		TransportOptions{Resolver: rebindResolver},
+	)
+	if !ok || resPin == nil || calls != 1 || !strings.Contains(resPin.Body, "host=rebind.rikka.test") {
+		t.Fatalf("Go DNS pinning failed: ok=%v calls=%d res=%+v", ok, calls, resPin)
+	}
+	mixedResolver := func(_ context.Context, _ string) ([]string, error) {
+		return []string{"8.8.8.8", "169.254.169.254"}, nil
+	}
+	if _, ok := ExecuteScopedReadOnlyRequestWithOptions(
+		baseScope, "GET", "http://rebind.rikka.test:"+portStr+"/health", 5*time.Second, 65536, nowISO, nil,
+		TransportOptions{Resolver: mixedResolver},
+	); ok {
+		t.Fatal("Go must fail closed when DNS returns mixed global + non-global IPs")
+	}
+}
+
+func TestAtomicSecureTransportTLSSNIAndHostnameMismatch(t *testing.T) {
+	// Generate ephemeral local CA + leaf cert valid ONLY for DNS SAN "tls-valid.rikka.test"
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "Rikka Test CA"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caCert, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafTmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: "tls-valid.rikka.test"},
+		DNSNames:     []string{"tls-valid.rikka.test"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, &leafKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tlsCert := tls.Certificate{Certificate: [][]byte{leafDER, caDER}, PrivateKey: leafKey}
+
+	var seenSNI string
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS != nil {
+			seenSNI = r.TLS.ServerName
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("tls-ok"))
+	}))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{tlsCert}, MinVersion: tls.VersionTLS12}
+	srv.StartTLS()
+	defer srv.Close()
+
+	_, portStr, err := net.SplitHostPort(strings.TrimPrefix(srv.URL, "https://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pool := x509.NewCertPool()
+	pool.AddCert(caCert)
+	localResolver := func(_ context.Context, _ string) ([]string, error) {
+		return []string{"127.0.0.1"}, nil
+	}
+	scope := map[string]any{
+		"scope_id":              "SCOPE-GO-TLS",
+		"roe_reference":         "ROE-TLS-2026",
+		"authorized_by":         "Security Lead",
+		"valid_from":            "2026-12-16T00:00:00Z",
+		"valid_until":           "2026-12-17T00:00:00Z",
+		"environment":           "Staging",
+		"probing_mode":          "active_readonly",
+		"authorized_hosts":      []string{"tls-valid.rikka.test", "tls-wrong.rikka.test"},
+		"allowed_ports":         []int{port},
+		"follow_redirects":      false,
+		"allow_private_targets": true,
+	}
+
+	// Positive: pinned 127.0.0.1 with matching SNI & SAN passes
+	res, ok := ExecuteScopedReadOnlyRequestWithOptions(
+		scope, "GET", "https://tls-valid.rikka.test:"+portStr+"/health", 5*time.Second, 65536, "2026-12-16T08:00:00Z", nil,
+		TransportOptions{Resolver: localResolver, RootCAs: pool},
+	)
+	if !ok || res == nil || res.StatusCode != 200 || seenSNI != "tls-valid.rikka.test" {
+		t.Fatalf("expected valid TLS SNI pass, got ok=%v sni=%q res=%+v", ok, seenSNI, res)
+	}
+
+	// Negative: wrong logical hostname MUST fail TLS certificate verification!
+	if _, ok := ExecuteScopedReadOnlyRequestWithOptions(
+		scope, "GET", "https://tls-wrong.rikka.test:"+portStr+"/health", 5*time.Second, 65536, "2026-12-16T08:00:00Z", nil,
+		TransportOptions{Resolver: localResolver, RootCAs: pool},
+	); ok {
+		t.Fatal("Go TLS transport MUST reject certificate hostname mismatch for tls-wrong.rikka.test")
 	}
 }

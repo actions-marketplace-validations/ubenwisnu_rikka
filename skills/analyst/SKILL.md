@@ -6,7 +6,7 @@ description: >
   readiness, and honest threat-taxonomy scope communication.
 layer: skill
 agent: analyst
-version: 1.4.0
+version: 1.4.1
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-16

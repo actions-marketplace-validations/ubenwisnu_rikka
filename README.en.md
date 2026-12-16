@@ -12,16 +12,16 @@
   <a href="#evals-orchestrator--benchmarks">Evals &amp; Orchestrator</a> &nbsp;·&nbsp;
   <a href="examples/case-study-walkthrough.md">Case Study</a> &nbsp;·&nbsp;
   <a href="MINDMAP.md">Mindmap</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v1.4.0</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">v1.4.1</a> &nbsp;·&nbsp;
   <a href="README.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml"><img src="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml/badge.svg" alt="CI Validation"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-228AD6.svg?style=flat-square" alt="MIT License"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.4.0-EC1B7C.svg?style=flat-square" alt="Release v1.4.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.4.1-EC1B7C.svg?style=flat-square" alt="Release v1.4.1"></a>
   <a href="#4-language-deterministic-host-guards"><img src="https://img.shields.io/badge/host_guards-Python%20%7C%20PHP%20%7C%20TS%20%7C%20Go-7B2CBF.svg?style=flat-square" alt="4-Language Host Guards"></a>
-  <a href="evals/cases.jsonl"><img src="https://img.shields.io/badge/evals-48_scenarios-228AD6.svg?style=flat-square" alt="48 Eval Scenarios"></a>
+  <a href="evals/cases.jsonl"><img src="https://img.shields.io/badge/evals-53_scenarios-228AD6.svg?style=flat-square" alt="53 Eval Scenarios"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/posture-non--destructive-0D9488.svg?style=flat-square" alt="Non-Destructive Posture"></a>
 </p>
 
@@ -33,7 +33,7 @@ Rikka separates security reasoning into **6 cognitive layers** (`SOUL`, `RULES`,
 
 - **7 JSON Schema Draft 2020-12 Contracts** (`schemas/`, including machine-checked RoE `scope.schema.json` and mandatory SHA-256 `evidenceProvenance` on confirmed/verified findings).
 - **4-Language Deterministic Host Guards & Atomic Secure HTTP Transports** in **Python, PHP, TypeScript, and Go** (`examples/`), verified against shared cross-language test vectors (`standards/*-test-vectors.json`) and real local HTTP socket integration tests.
-- **48-Scenario Behavioral Evaluation Corpus & Automated Harness** (`evals/cases.jsonl`, `evals/run_evals.py`) plus a **zero-dependency End-to-End Reference Orchestrator** (`examples/minimal_orchestrator.py`).
+- **53-Scenario Behavioral Evaluation Corpus & Automated Rubric Grader** (`evals/cases.jsonl`, `evals/run_evals.py`) plus a **zero-dependency Reference Collector & Optional LLM Pipeline** (`examples/minimal_orchestrator.py`).
 
 > **Core security invariant:** AI reasons over hypotheses, filters noise, and translates risk into business impact—while **every critical enforcement boundary (RoE scope gate, DNS-pinned non-redirecting HTTP transport, SSRF/NAT64 blocking, secret redaction, Dual-Canary Anti-Soft-200, SHA-256 provenance, and 6-domain posture scoring) is enforced deterministically in host code**.
 
@@ -54,8 +54,8 @@ npx skills add ubenwisnu/rikka
 # 4. Run the zero-dependency End-to-End Reference Orchestrator against its built-in mock server
 python3 examples/minimal_orchestrator.py --self-test
 
-# 5. Run the 48-case behavioral evaluation harness (deterministic CI mode or live LLM mode)
-python3 evals/run_evals.py
+# 5. Run the 53-case behavioral evaluation harness & rubric grader (deterministic CI, offline mock, or live LLM)
+python3 evals/run_evals.py && python3 evals/run_evals.py --provider mock
 ```
 
 ---
@@ -134,16 +134,16 @@ func main() {
 
 ## Evals, Orchestrator & Benchmarks
 
-### 1. 48-Case Behavioral Eval Corpus & Harness (`evals/`)
-- [`evals/cases.jsonl`](evals/cases.jsonl) contains **48 structured scenarios** (`EVAL-01` .. `EVAL-48`) covering all 4 specialists and all 9 `RIKKA-*` extension controls (Soft-200 traps, `AML.T0051`, Cloudflare Anycast proxy port false positives, multi-label public suffix DNS, OAuth `CWE-598` 302 leaks, SCA GHSA/CVE dedup, public-route forced-browsing FPs, NAT64/IMDS SSRF, polyglot White-Box witnesses, k6 unit precision, Proxy Masking, and SARIF chain-of-custody).
-- [`evals/run_evals.py`](evals/run_evals.py) supports both zero-key **deterministic CI verification** (`python3 evals/run_evals.py`) and **live LLM evaluation** (`--provider openai|anthropic|ollama`).
+### 1. 53-Case Behavioral Eval Corpus & Automated Rubric Grader (`evals/`)
+- [`evals/cases.jsonl`](evals/cases.jsonl) contains **53 structured scenarios** (`EVAL-01` .. `EVAL-53`, including 12 `stress` capacity/saturation failure modes) covering all 4 specialists and all 9 `RIKKA-*` extension controls (Soft-200 traps, `AML.T0051`, Cloudflare Anycast proxy port false positives, multi-label public suffix DNS, OAuth `CWE-598` 302 leaks, SCA GHSA/CVE dedup, public-route forced-browsing FPs, NAT64/IMDS SSRF, polyglot White-Box witnesses, k6 unit precision, DB pool exhaustion, soak memory leaks, cache stampedes, Proxy Masking, and SARIF chain-of-custody).
+- [`evals/run_evals.py`](evals/run_evals.py) supports zero-key **deterministic CI verification** (`python3 evals/run_evals.py`), **offline mock rubric grading** (`--provider mock`), and **live LLM evaluation** (`--provider openai|anthropic|ollama --limit 0`) with automated rubric assertions and non-zero exit codes when pass rate falls below `--min-pass-rate`.
 
-### 2. Minimal End-to-End Orchestrator (`examples/minimal_orchestrator.py`)
-Demonstrates the complete lifecycle in one stdlib Python script: fail-closed brain loading → RoE scope gate → atomic DNS-pinned Dual-Canary Soft-200 probing → `AML.T0051` nonce-fenced telemetry → deterministic 6-domain posture calculation → OASIS SARIF v2.1.0 export with `raw_sha256` / `redacted_sha256`.
+### 2. Minimal Reference Collector & Optional LLM Pipeline (`examples/minimal_orchestrator.py`)
+Demonstrates the complete lifecycle in one stdlib Python script: fail-closed brain loading → RoE scope gate → atomic DNS-pinned Dual-Canary Soft-200 probing → `AML.T0051` secret-nonce-fenced telemetry (nonce is never emitted to logs/stdout) → deterministic 6-domain posture calculation → optional `--llm-provider` analyst stage (`pipeline_mode: "collector_only"` vs `"end_to_end_llm"`) → OASIS SARIF v2.1.0 export with `raw_sha256` / `redacted_sha256`.
 
-### 3. Honest Distinction: Synthetic Unit Benchmarks vs. Production Field Validation
-- **`benchmarks/run_benchmarks.py`** is a **deterministic unit/regression benchmark** of Rikka's host guard & posture logic against synthetic profiles (*Hardened App*, *Vulnerable Legacy White-Box*, and *Soft-200 Catch-All Trap*). It guarantees `0.0%` guard false-positive rate and `0` redaction leaks on controlled inputs, **not** an empirical claim about live LLM accuracy on arbitrary internet targets.
-- **Field validation** requires running live assessments against real heterogeneous targets (e.g., staging apps, OWASP Juice Shop / DVWA labs, or authorized production portfolios across legacy PHP/CodeIgniter and modern Laravel/Go stacks) using `evals/run_evals.py --provider ...` and human security review.
+### 3. Honest Distinction: Synthetic Unit Benchmarks vs. Field Validation
+- **`benchmarks/run_benchmarks.py`** is a **deterministic unit/regression benchmark** of Rikka's host guard & posture logic against synthetic profiles (*Hardened App*, *Vulnerable Legacy White-Box*, and *Soft-200 Catch-All Trap*). It proves `0.0%` guard false-positive rate and `0` redaction leaks on controlled inputs—**not** an empirical claim about live LLM accuracy on arbitrary internet targets.
+- **Published empirical field validation tables are not yet bundled in this repository.** Operators evaluating Rikka for production should run `evals/run_evals.py --provider openai|anthropic|ollama --limit 0` against their target models and validate on authorized staging/lab applications (e.g., OWASP Juice Shop / DVWA) with human security review.
 
 ---
 

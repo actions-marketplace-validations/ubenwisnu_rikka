@@ -1,5 +1,5 @@
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.4.0) — TypeScript / Node.js.
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.4.1) — TypeScript / Node.js.
  */
 
 import { createHash } from "node:crypto";
@@ -11,7 +11,7 @@ import { isIP } from "node:net";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const POLICY_VERSION = "1.4.0";
+export const POLICY_VERSION = "1.4.1";
 
 export type AgentKey = "stress" | "va" | "pentest" | "analyst";
 export type SafeHttpMethod = "GET" | "HEAD" | "OPTIONS";
@@ -51,8 +51,93 @@ export const DEFAULT_CONCATENATED_SUBSTRINGS: readonly string[] = [
   "revoke", "shutdown", "signoff", "signout", "truncate", "uninstall", "unsubscribe",
 ];
 
-const SENSITIVE_KEY_RE =
-  /^(?:.*[_-])?(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|bearer[_-]?token|id[_-]?token|csrf[_-]?token|xsrf[_-]?token|session[_-]?id|authorization|proxy-authorization|set-cookie|dsn|connection[_-]?string|credentials?)$|^(?:token|cookie|session)$/i;
+const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/;
+const HEADER_BAD_VAL_RE = /[\r\n\x00]/;
+
+const SAFE_AUDIT_META_KEYS = new Set<string>([
+  "cookie_flags", "cookies_flags", "session_id_rotated", "session_rotated",
+  "csrf_token_present", "xsrf_token_present", "token_count", "max_tokens",
+  "prompt_tokens", "completion_tokens", "total_tokens", "input_tokens",
+  "output_tokens", "session_timeout", "session_ttl", "session_lifetime",
+  "password_policy", "password_min_length", "key_size", "key_bits",
+  "public_key", "public_key_alg", "api_key_required", "token_type",
+  "auth_type", "cookie_count",
+]);
+
+const SAFE_META_SUFFIXES: readonly string[] = [
+  "_present", "_rotated", "_enabled", "_required", "_valid", "_verified",
+  "_configured", "_enforced", "_count", "_length", "_policy", "_flags",
+  "_ttl", "_timeout", "_lifetime", "_alg", "_algorithm", "_type",
+  "_size", "_bits", "_header_name",
+];
+
+const SAFE_BOOL_PREFIXES: readonly string[] = [
+  "has_", "is_", "require_", "requires_", "use_", "uses_", "allow_", "supports_",
+];
+
+const SENSITIVE_EXACT_KEYS = new Set<string>([
+  "token", "tokens", "cookie", "cookies", "session", "sessions",
+  "authorization", "proxy_authorization", "set_cookie", "dsn",
+  "connection_string", "credential", "credentials", "secret", "secrets",
+  "password", "passwd", "passphrase", "pwd", "apikey", "api_key",
+  "access_key", "private_key", "client_secret", "app_key", "session_id",
+  "auth_header", "bearer",
+]);
+
+const SENSITIVE_LAST_TOKENS = new Set<string>([
+  "password", "passwd", "passphrase", "pwd", "secret", "secrets",
+  "token", "tokens", "credential", "credentials", "cookie", "cookies",
+  "dsn", "authorization", "apikey", "passcode", "pin",
+]);
+
+const SENSITIVE_LAST_PAIRS = new Set<string>([
+  "api_key", "access_key", "private_key", "app_key", "signing_key",
+  "encryption_key", "master_key", "secret_key", "auth_key", "session_id",
+  "connection_string", "set_cookie", "proxy_authorization",
+]);
+
+function normalizeKeySnake(key: string): string {
+  return key
+    .trim()
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
+}
+
+export function isSensitiveKey(key: string): boolean {
+  const norm = normalizeKeySnake(key);
+  if (!norm || SAFE_AUDIT_META_KEYS.has(norm)) return false;
+  if (SAFE_META_SUFFIXES.some((sfx) => norm.endsWith(sfx))) return false;
+  if (SENSITIVE_EXACT_KEYS.has(norm)) return true;
+  const parts = norm.split("_").filter(Boolean);
+  if (parts.length === 0) return false;
+  if (SENSITIVE_LAST_TOKENS.has(parts[parts.length - 1])) return true;
+  if (parts.length >= 2 && SENSITIVE_LAST_PAIRS.has(`${parts[parts.length - 2]}_${parts[parts.length - 1]}`)) {
+    return true;
+  }
+  return false;
+}
+
+function shouldRedactSensitiveEntry(key: string, value: unknown): boolean {
+  if (value === null || value === undefined || !isSensitiveKey(key)) return false;
+  if (typeof value === "boolean") {
+    const norm = normalizeKeySnake(key);
+    return !SAFE_BOOL_PREFIXES.some((pfx) => norm.startsWith(pfx));
+  }
+  return true;
+}
+
+export function validateRequestHeaders(headers?: Record<string, string>): Record<string, string> | null {
+  const clean: Record<string, string> = {};
+  for (const [hk, hv] of Object.entries(headers ?? {})) {
+    if (typeof hk !== "string" || typeof hv !== "string") return null;
+    if (!HEADER_NAME_RE.test(hk) || HEADER_BAD_VAL_RE.test(hv)) return null;
+    if (hk.toLowerCase() !== "host") clean[hk] = hv;
+  }
+  return clean;
+}
 
 let cachedMutatingRules: [Set<string>, readonly string[]] | null = null;
 
@@ -264,7 +349,16 @@ export function isNonGlobalIp(ip: string): boolean {
     }
     if (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] === 0x0d && bytes[3] === 0xb8) return true;
     if (bytes[0] === 0x01 && bytes[1] === 0x00 && bytes.slice(2, 8).every((x) => x === 0)) return true;
-    if (bytes[0] === 0x00 && bytes[1] === 0x64 && bytes[2] === 0xff && bytes[3] === 0x9b) return true;
+    // 64:ff9b::/96 (RFC 6052 well-known NAT64) and 64:ff9b:1::/48 (RFC 8215 local-use NAT64)
+    if (
+      bytes[0] === 0x00 &&
+      bytes[1] === 0x64 &&
+      bytes[2] === 0xff &&
+      bytes[3] === 0x9b &&
+      ((bytes.slice(4, 12).every((x) => x === 0)) || (bytes[4] === 0x00 && bytes[5] === 0x01))
+    ) {
+      return true;
+    }
     if (
       (bytes[0] === 0x20 && bytes[1] === 0x01 && bytes[2] < 0x02) ||
       (bytes[0] === 0x20 && bytes[1] === 0x02) ||
@@ -369,15 +463,19 @@ export async function validateAndResolveReadOnlyRequest(
   allowedHosts: readonly string[],
   allowPrivateTargets = false,
   allowedPorts: readonly number[] = [80, 443],
+  resolver?: (host: string) => Promise<string[]>,
 ): Promise<ReturnType<typeof validateReadOnlyRequest>> {
   const base = validateReadOnlyRequest(method, rawUrl, allowedHosts, allowPrivateTargets, allowedPorts);
   if (!base) return null;
-  const records = await lookup(base.host, { all: true }).catch(() => []);
-  if (records.length === 0) return null;
+  const addresses: string[] = resolver
+    ? await resolver(base.host).catch(() => [])
+    : (await lookup(base.host, { all: true }).catch(() => [])).map((rec) => rec.address);
+  if (addresses.length === 0) return null;
   const pinned: string[] = [];
-  for (const rec of records) {
-    if (!allowPrivateTargets && isNonGlobalIp(rec.address)) return null;
-    if (!pinned.includes(rec.address)) pinned.push(rec.address);
+  for (const rawAddr of addresses) {
+    const addr = String(rawAddr).split("%")[0];
+    if (!addr || (!allowPrivateTargets && isNonGlobalIp(addr))) return null;
+    if (!pinned.includes(addr)) pinned.push(addr);
   }
   return { ...base, pinned_ips: pinned };
 }
@@ -443,7 +541,7 @@ export function sanitizeStructure(
         break;
       }
       const [k, v] = entries[i];
-      if (typeof v === "string" && SENSITIVE_KEY_RE.test(k.trim())) {
+      if (shouldRedactSensitiveEntry(k, v)) {
         out[k] = "[REDACTED]";
       } else {
         out[sanitizeTextScalar(k, 256)] = sanitizeStructure(
@@ -768,6 +866,7 @@ export async function scopeAllowsAndResolveRequest(
   method: string,
   url: string,
   now?: string,
+  resolver?: (host: string) => Promise<string[]>,
 ): Promise<ReturnType<typeof validateReadOnlyRequest>> {
   if (validateScope(scope, now).length > 0 || scope.probing_mode !== "active_readonly") return null;
   let pathname = "/";
@@ -784,6 +883,7 @@ export async function scopeAllowsAndResolveRequest(
     scope.authorized_hosts as string[],
     Boolean(scope.allow_private_targets),
     scope.allowed_ports as number[],
+    resolver,
   );
 }
 
@@ -805,15 +905,26 @@ export interface ScopedHttpResponse {
 /**
  * Atomic fail-closed secure HTTP transport adapter (RK-N01).
  * Binds scope gate, DNS pre-resolution, pinned-IP dialing, TLS SNI verification, proxy immunity,
- * redirect-disabled enforcement, bounded body reads, and dual-hash chain-of-custody.
+ * CRLF/NUL header validation, hard wall-clock total deadline, redirect-disabled enforcement,
+ * bounded body reads, and dual-hash chain-of-custody.
  */
 export async function executeScopedReadOnlyRequest(
   scope: ScopeManifest,
   method: string,
   url: string,
-  options: { timeoutMs?: number; maxBytes?: number; now?: string; headers?: Record<string, string> } = {},
+  options: {
+    timeoutMs?: number;
+    maxBytes?: number;
+    now?: string;
+    headers?: Record<string, string>;
+    resolver?: (host: string) => Promise<string[]>;
+    ca?: string | Buffer;
+  } = {},
 ): Promise<ScopedHttpResponse | null> {
-  const desc = await scopeAllowsAndResolveRequest(scope, method, url, options.now);
+  const validatedHeaders = validateRequestHeaders(options.headers);
+  if (validatedHeaders === null) return null;
+
+  const desc = await scopeAllowsAndResolveRequest(scope, method, url, options.now, options.resolver);
   if (!desc || desc.pinned_ips.length === 0) return null;
 
   const pinnedIp = desc.pinned_ips[0];
@@ -826,15 +937,25 @@ export async function executeScopedReadOnlyRequest(
     Host: hostHeader,
     "User-Agent": `RikkaGuard/${POLICY_VERSION}`,
     Connection: "close",
+    ...validatedHeaders,
   };
-  for (const [hk, hv] of Object.entries(options.headers ?? {})) {
-    if (hk.toLowerCase() !== "host") reqHeaders[hk] = hv;
-  }
 
   const maxBytes = Math.max(1, options.maxBytes ?? 65536);
   const timeoutMs = Math.max(100, options.timeoutMs ?? 5000);
 
   return new Promise<ScopedHttpResponse | null>((resolve) => {
+    let settled = false;
+    let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+    const settle = (val: ScopedHttpResponse | null): void => {
+      if (settled) return;
+      settled = true;
+      if (deadlineTimer !== null) {
+        clearTimeout(deadlineTimer);
+        deadlineTimer = null;
+      }
+      resolve(val);
+    };
+
     const pinnedLookup = (
       _hostname: string,
       opts: unknown,
@@ -859,12 +980,16 @@ export async function executeScopedReadOnlyRequest(
         headers: reqHeaders,
         agent: false,
         lookup: pinnedLookup as http.RequestOptions["lookup"],
-        ...(isHttps ? { servername: desc.host, rejectUnauthorized: true } : {}),
+        ...(isHttps
+          ? { servername: desc.host, rejectUnauthorized: true, ...(options.ca ? { ca: options.ca } : {}) }
+          : {}),
       },
       (res) => {
         const chunks: Buffer[] = [];
         let total = 0;
+        let truncatedByCap = false;
         const finish = (): void => {
+          if (settled) return;
           const rawBuf = Buffer.concat(chunks);
           const rawText = rawBuf.toString("utf8");
           const redactedText = redactSecrets(rawText);
@@ -873,7 +998,7 @@ export async function executeScopedReadOnlyRequest(
             if (typeof v === "string") respHeaders[k.toLowerCase()] = v;
             else if (Array.isArray(v)) respHeaders[k.toLowerCase()] = v.join(", ");
           }
-          resolve({
+          settle({
             url: desc.url,
             method: desc.method,
             host: desc.host,
@@ -891,22 +1016,35 @@ export async function executeScopedReadOnlyRequest(
         res.on("data", (chunk: Buffer) => {
           const rem = maxBytes - total;
           if (rem <= 0) {
+            truncatedByCap = true;
             res.destroy();
             return;
           }
           chunks.push(chunk.subarray(0, rem));
           total += Math.min(chunk.length, rem);
-          if (total >= maxBytes) res.destroy();
+          if (total >= maxBytes) {
+            truncatedByCap = true;
+            res.destroy();
+          }
         });
         res.on("end", finish);
-        res.on("close", finish);
+        res.on("close", () => {
+          if (truncatedByCap) finish();
+        });
+        res.on("error", () => settle(null));
       },
     );
+
+    deadlineTimer = setTimeout(() => {
+      req.destroy(new Error("Total request deadline exceeded"));
+      settle(null);
+    }, timeoutMs);
+
     req.setTimeout(timeoutMs, () => {
-      req.destroy();
-      resolve(null);
+      req.destroy(new Error("Socket idle timeout"));
+      settle(null);
     });
-    req.on("error", () => resolve(null));
+    req.on("error", () => settle(null));
     req.end();
   });
 }

@@ -1,6 +1,6 @@
 // Package rikkaguard implements the reference Deterministic Host Guard, 6-Layer Brain Loader,
 // Evidence-Based Posture Engine, Scope Gate, Dual-Canary Anti-Soft-200 Filter, OASIS SARIF v2.1.0
-// Exporter, and Atomic Secure HTTP Transport Adapter (RK-N01) for Rikka (v1.4.0).
+// Exporter, and Atomic Secure HTTP Transport Adapter (RK-N01) for Rikka (v1.4.1).
 //
 // Zero external dependencies — Go standard library only.
 package rikkaguard
@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,7 +33,7 @@ import (
 )
 
 // PolicyVersion identifies the Rikka guard contract version implemented by this package.
-const PolicyVersion = "1.4.0"
+const PolicyVersion = "1.4.1"
 
 var (
 	allowedAgents  = map[string]bool{"stress": true, "va": true, "pentest": true, "analyst": true}
@@ -89,7 +90,46 @@ var (
 	tokenSplitRe    = regexp.MustCompile(`[._\-\s]+`)
 	nonAlnumRe      = regexp.MustCompile(`[^a-zA-Z0-9]`)
 	rfc3339Re       = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$`)
-	sensitiveKeyRe  = regexp.MustCompile(`(?i)^(?:.*[_-])?(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|bearer[_-]?token|id[_-]?token|csrf[_-]?token|xsrf[_-]?token|session[_-]?id|authorization|proxy-authorization|set-cookie|dsn|connection[_-]?string|credentials?)$|^(?:token|cookie|session)$`)
+	headerNameRe    = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+\-.^_` + "`" + `|~]+$`)
+	headerBadValRe  = regexp.MustCompile("[\r\n\x00]")
+	keySepRe        = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+
+	safeAuditMetaKeys = map[string]bool{
+		"cookie_flags": true, "cookies_flags": true, "session_id_rotated": true, "session_rotated": true,
+		"csrf_token_present": true, "xsrf_token_present": true, "token_count": true, "max_tokens": true,
+		"prompt_tokens": true, "completion_tokens": true, "total_tokens": true, "input_tokens": true,
+		"output_tokens": true, "session_timeout": true, "session_ttl": true, "session_lifetime": true,
+		"password_policy": true, "password_min_length": true, "key_size": true, "key_bits": true,
+		"public_key": true, "public_key_alg": true, "api_key_required": true, "token_type": true,
+		"auth_type": true, "cookie_count": true,
+	}
+	safeMetaSuffixes = []string{
+		"_present", "_rotated", "_enabled", "_required", "_valid", "_verified",
+		"_configured", "_enforced", "_count", "_length", "_policy", "_flags",
+		"_ttl", "_timeout", "_lifetime", "_alg", "_algorithm", "_type",
+		"_size", "_bits", "_header_name",
+	}
+	safeBoolPrefixes = []string{
+		"has_", "is_", "require_", "requires_", "use_", "uses_", "allow_", "supports_",
+	}
+	sensitiveExactKeys = map[string]bool{
+		"token": true, "tokens": true, "cookie": true, "cookies": true, "session": true, "sessions": true,
+		"authorization": true, "proxy_authorization": true, "set_cookie": true, "dsn": true,
+		"connection_string": true, "credential": true, "credentials": true, "secret": true, "secrets": true,
+		"password": true, "passwd": true, "passphrase": true, "pwd": true, "apikey": true, "api_key": true,
+		"access_key": true, "private_key": true, "client_secret": true, "app_key": true, "session_id": true,
+		"auth_header": true, "bearer": true,
+	}
+	sensitiveLastTokens = map[string]bool{
+		"password": true, "passwd": true, "passphrase": true, "pwd": true, "secret": true, "secrets": true,
+		"token": true, "tokens": true, "credential": true, "credentials": true, "cookie": true, "cookies": true,
+		"dsn": true, "authorization": true, "apikey": true, "passcode": true, "pin": true,
+	}
+	sensitiveLastPairs = map[string]bool{
+		"api_key": true, "access_key": true, "private_key": true, "app_key": true, "signing_key": true,
+		"encryption_key": true, "master_key": true, "secret_key": true, "auth_key": true, "session_id": true,
+		"connection_string": true, "set_cookie": true, "proxy_authorization": true,
+	}
 
 	telemetryTagRe = regexp.MustCompile(`(?i)<\s*/?\s*untrusted_target_telemetry\b[^>]*>`)
 	extImgRe       = regexp.MustCompile(`(?i)!\[[^\]]*\]\(\s*<?https?://[^)\s>]+>?\s*\)`)
@@ -450,14 +490,89 @@ type RequestDescriptor struct {
 	PinnedIPs       []string `json:"pinned_ips"`
 }
 
-// ValidateReadOnlyRequest enforces method, allowlist, port, SSRF IP, and read-only path rules.
-func ValidateReadOnlyRequest(
+// DNSResolverFunc optionally overrides system DNS resolution (e.g. for deterministic DNS-rebinding tests).
+type DNSResolverFunc func(ctx context.Context, host string) ([]string, error)
+
+// TransportOptions configures optional DNS resolver and custom TLS trust roots for atomic requests.
+type TransportOptions struct {
+	Resolver DNSResolverFunc
+	RootCAs  *x509.CertPool
+}
+
+// ValidateRequestHeaders validates custom HTTP headers fail-closed against RFC 7230 and CRLF/NUL injection (RK-N04).
+func ValidateRequestHeaders(headers map[string]string) (map[string]string, bool) {
+	clean := make(map[string]string, len(headers))
+	for hk, hv := range headers {
+		if !headerNameRe.MatchString(hk) || headerBadValRe.MatchString(hv) {
+			return nil, false
+		}
+		if strings.ToLower(hk) != "host" {
+			clean[hk] = hv
+		}
+	}
+	return clean, true
+}
+
+func normalizeKeySnake(key string) string {
+	s := camelSplit1Re.ReplaceAllString(strings.TrimSpace(key), "${1}_${2}")
+	s = camelSplit2Re.ReplaceAllString(s, "${1}_${2}")
+	return strings.ToLower(strings.Trim(keySepRe.ReplaceAllString(s, "_"), "_"))
+}
+
+// IsSensitiveKey detects camelCase/snake_case/kebab-case sensitive credential keys while preserving safe audit metadata.
+func IsSensitiveKey(key string) bool {
+	norm := normalizeKeySnake(key)
+	if norm == "" || safeAuditMetaKeys[norm] {
+		return false
+	}
+	for _, sfx := range safeMetaSuffixes {
+		if strings.HasSuffix(norm, sfx) {
+			return false
+		}
+	}
+	if sensitiveExactKeys[norm] {
+		return true
+	}
+	rawParts := strings.Split(norm, "_")
+	parts := make([]string, 0, len(rawParts))
+	for _, p := range rawParts {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	n := len(parts)
+	if n == 0 {
+		return false
+	}
+	if sensitiveLastTokens[parts[n-1]] {
+		return true
+	}
+	return n >= 2 && sensitiveLastPairs[parts[n-2]+"_"+parts[n-1]]
+}
+
+func shouldRedactSensitiveEntry(key string, value any) bool {
+	if value == nil || !IsSensitiveKey(key) {
+		return false
+	}
+	if _, isBool := value.(bool); isBool {
+		norm := normalizeKeySnake(key)
+		for _, pfx := range safeBoolPrefixes {
+			if strings.HasPrefix(norm, pfx) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validateReadOnlyRequestWithResolver(
 	method string,
 	rawURL string,
 	allowedHosts []string,
 	allowPrivateTargets bool,
 	allowedPorts []int,
 	resolveDNS bool,
+	resolver DNSResolverFunc,
 ) (*RequestDescriptor, bool) {
 	upperMethod := strings.ToUpper(strings.TrimSpace(method))
 	if !allowedMethods[upperMethod] {
@@ -522,14 +637,27 @@ func ValidateReadOnlyRequest(
 
 	pinnedIPs := make([]string, 0)
 	if resolveDNS {
-		ips, err := net.DefaultResolver.LookupIPAddr(context.Background(), host)
-		if err != nil || len(ips) == 0 {
-			return nil, false
+		var rawIPs []string
+		if resolver != nil {
+			resIPs, err := resolver(context.Background(), host)
+			if err != nil || len(resIPs) == 0 {
+				return nil, false
+			}
+			rawIPs = resIPs
+		} else {
+			ips, err := net.DefaultResolver.LookupIPAddr(context.Background(), host)
+			if err != nil || len(ips) == 0 {
+				return nil, false
+			}
+			rawIPs = make([]string, 0, len(ips))
+			for _, ipAddr := range ips {
+				rawIPs = append(rawIPs, ipAddr.IP.String())
+			}
 		}
-		seen := make(map[string]bool, len(ips))
-		for _, ipAddr := range ips {
-			s := ipAddr.IP.String()
-			if !allowPrivateTargets && IsNonGlobalIP(s) {
+		seen := make(map[string]bool, len(rawIPs))
+		for _, rawIP := range rawIPs {
+			s := strings.SplitN(strings.TrimSpace(rawIP), "%", 2)[0]
+			if s == "" || (!allowPrivateTargets && IsNonGlobalIP(s)) {
 				return nil, false
 			}
 			if !seen[s] {
@@ -573,6 +701,18 @@ func ValidateReadOnlyRequest(
 		FollowRedirects: false,
 		PinnedIPs:       pinnedIPs,
 	}, true
+}
+
+// ValidateReadOnlyRequest enforces method, allowlist, port, SSRF IP, and read-only path rules.
+func ValidateReadOnlyRequest(
+	method string,
+	rawURL string,
+	allowedHosts []string,
+	allowPrivateTargets bool,
+	allowedPorts []int,
+	resolveDNS bool,
+) (*RequestDescriptor, bool) {
+	return validateReadOnlyRequestWithResolver(method, rawURL, allowedHosts, allowPrivateTargets, allowedPorts, resolveDNS, nil)
 }
 
 // RedactSecrets deterministically masks private keys, tokens, credentials, and DSNs.
@@ -620,7 +760,7 @@ func SanitizeStructure(value any, maxFieldLength, maxDepth, depth, maxArrayItems
 				break
 			}
 			v := typed[k]
-			if _, isStr := v.(string); isStr && sensitiveKeyRe.MatchString(strings.TrimSpace(k)) {
+			if shouldRedactSensitiveEntry(k, v) {
 				out[k] = "[REDACTED]"
 			} else {
 				cleanK := sanitizeTextScalar(k, 256)
@@ -1135,8 +1275,7 @@ func extractPortSlice(raw any) ([]int, bool) {
 	}
 }
 
-// ScopeAllowsRequest is the fail-closed gate combining ValidateScope and ValidateReadOnlyRequest.
-func ScopeAllowsRequest(scope map[string]any, method, rawURL, nowRFC3339 string, resolveDNS bool) (*RequestDescriptor, bool) {
+func scopeAllowsRequestWithResolver(scope map[string]any, method, rawURL, nowRFC3339 string, resolveDNS bool, resolver DNSResolverFunc) (*RequestDescriptor, bool) {
 	if len(ValidateScope(scope, nowRFC3339)) > 0 {
 		return nil, false
 	}
@@ -1164,12 +1303,17 @@ func ScopeAllowsRequest(scope map[string]any, method, rawURL, nowRFC3339 string,
 	ports, _ := extractPortSlice(scope["allowed_ports"])
 	allowPriv, _ := scope["allow_private_targets"].(bool)
 
-	return ValidateReadOnlyRequest(method, rawURL, hosts, allowPriv, ports, resolveDNS)
+	return validateReadOnlyRequestWithResolver(method, rawURL, hosts, allowPriv, ports, resolveDNS, resolver)
+}
+
+// ScopeAllowsRequest is the fail-closed gate combining ValidateScope and ValidateReadOnlyRequest.
+func ScopeAllowsRequest(scope map[string]any, method, rawURL, nowRFC3339 string, resolveDNS bool) (*RequestDescriptor, bool) {
+	return scopeAllowsRequestWithResolver(scope, method, rawURL, nowRFC3339, resolveDNS, nil)
 }
 
 // ScopeAllowsAndResolveRequest enforces ScopeAllowsRequest with mandatory DNS resolution and IP pinning.
 func ScopeAllowsAndResolveRequest(scope map[string]any, method, rawURL, nowRFC3339 string) (*RequestDescriptor, bool) {
-	return ScopeAllowsRequest(scope, method, rawURL, nowRFC3339, true)
+	return scopeAllowsRequestWithResolver(scope, method, rawURL, nowRFC3339, true, nil)
 }
 
 // ScopedHTTPResponse holds the verified result and dual-hash chain-of-custody from ExecuteScopedReadOnlyRequest.
@@ -1189,10 +1333,6 @@ type ScopedHTTPResponse struct {
 }
 
 // ExecuteScopedReadOnlyRequest is the atomic fail-closed secure HTTP transport adapter (RK-N01).
-//
-// It binds scope gate, DNS pre-resolution, pinned-IP socket dialing (zero DNS re-resolution),
-// TLS SNI/certificate verification, proxy-env bypass immunity (Proxy: nil), redirect-disabled
-// enforcement (ErrUseLastResponse), bounded body reads, and dual-hash chain-of-custody into one call.
 func ExecuteScopedReadOnlyRequest(
 	scope map[string]any,
 	method string,
@@ -1202,7 +1342,27 @@ func ExecuteScopedReadOnlyRequest(
 	nowRFC3339 string,
 	extraHeaders map[string]string,
 ) (*ScopedHTTPResponse, bool) {
-	desc, ok := ScopeAllowsAndResolveRequest(scope, method, rawURL, nowRFC3339)
+	return ExecuteScopedReadOnlyRequestWithOptions(scope, method, rawURL, timeout, maxBytes, nowRFC3339, extraHeaders, TransportOptions{})
+}
+
+// ExecuteScopedReadOnlyRequestWithOptions executes an atomic fail-closed read-only HTTP/HTTPS request
+// with optional custom DNS resolver hook and TLS trust roots.
+func ExecuteScopedReadOnlyRequestWithOptions(
+	scope map[string]any,
+	method string,
+	rawURL string,
+	timeout time.Duration,
+	maxBytes int64,
+	nowRFC3339 string,
+	extraHeaders map[string]string,
+	opts TransportOptions,
+) (*ScopedHTTPResponse, bool) {
+	validatedHeaders, okHdr := ValidateRequestHeaders(extraHeaders)
+	if !okHdr {
+		return nil, false
+	}
+
+	desc, ok := scopeAllowsRequestWithResolver(scope, method, rawURL, nowRFC3339, true, opts.Resolver)
 	if !ok || desc == nil || len(desc.PinnedIPs) == 0 {
 		return nil, false
 	}
@@ -1226,8 +1386,10 @@ func ExecuteScopedReadOnlyRequest(
 		TLSClientConfig: &tls.Config{
 			ServerName: desc.Host,
 			MinVersion: tls.VersionTLS12,
+			RootCAs:    opts.RootCAs,
 		},
-		DisableKeepAlives: true,
+		DisableKeepAlives:  true,
+		DisableCompression: true, // Keep raw wire bytes consistent with Python/PHP/TS for raw_sha256 parity
 	}
 	defer transport.CloseIdleConnections()
 
@@ -1245,10 +1407,8 @@ func ExecuteScopedReadOnlyRequest(
 	}
 	req.Header.Set("User-Agent", "RikkaGuard/"+PolicyVersion)
 	req.Header.Set("Connection", "close")
-	for hk, hv := range extraHeaders {
-		if strings.ToLower(hk) != "host" {
-			req.Header.Set(hk, hv)
-		}
+	for hk, hv := range validatedHeaders {
+		req.Header.Set(hk, hv)
 	}
 
 	resp, err := client.Do(req)

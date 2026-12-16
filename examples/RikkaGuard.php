@@ -9,7 +9,7 @@ use JsonException;
 use RuntimeException;
 
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.4.0).
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.4.1).
  *
  * Enforces deterministic host-side security boundaries:
  *  - Agent allowlists & symlink-safe canonical path containment
@@ -22,7 +22,7 @@ use RuntimeException;
  */
 final class RikkaGuard
 {
-    public const POLICY_VERSION = '1.4.0';
+    public const POLICY_VERSION = '1.4.1';
 
     /**
      * @var list<string>
@@ -77,7 +77,133 @@ final class RikkaGuard
         'revoke', 'shutdown', 'signoff', 'signout', 'truncate', 'uninstall', 'unsubscribe',
     ];
 
-    private const SENSITIVE_KEY_REGEX = '/^(?:.*[_-])?(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|bearer[_-]?token|id[_-]?token|csrf[_-]?token|xsrf[_-]?token|session[_-]?id|authorization|proxy-authorization|set-cookie|dsn|connection[_-]?string|credentials?)$|^(?:token|cookie|session)$/i';
+    private const HEADER_NAME_REGEX = '/^[A-Za-z0-9!#$%&\'*+\-.^_`|~]+$/';
+
+    /** @var list<string> */
+    private const SAFE_AUDIT_META_KEYS = [
+        'cookie_flags', 'cookies_flags', 'session_id_rotated', 'session_rotated',
+        'csrf_token_present', 'xsrf_token_present', 'token_count', 'max_tokens',
+        'prompt_tokens', 'completion_tokens', 'total_tokens', 'input_tokens',
+        'output_tokens', 'session_timeout', 'session_ttl', 'session_lifetime',
+        'password_policy', 'password_min_length', 'key_size', 'key_bits',
+        'public_key', 'public_key_alg', 'api_key_required', 'token_type',
+        'auth_type', 'cookie_count',
+    ];
+
+    /** @var list<string> */
+    private const SAFE_META_SUFFIXES = [
+        '_present', '_rotated', '_enabled', '_required', '_valid', '_verified',
+        '_configured', '_enforced', '_count', '_length', '_policy', '_flags',
+        '_ttl', '_timeout', '_lifetime', '_alg', '_algorithm', '_type',
+        '_size', '_bits', '_header_name',
+    ];
+
+    /** @var list<string> */
+    private const SAFE_BOOL_PREFIXES = [
+        'has_', 'is_', 'require_', 'requires_', 'use_', 'uses_', 'allow_', 'supports_',
+    ];
+
+    /** @var list<string> */
+    private const SENSITIVE_EXACT_KEYS = [
+        'token', 'tokens', 'cookie', 'cookies', 'session', 'sessions',
+        'authorization', 'proxy_authorization', 'set_cookie', 'dsn',
+        'connection_string', 'credential', 'credentials', 'secret', 'secrets',
+        'password', 'passwd', 'passphrase', 'pwd', 'apikey', 'api_key',
+        'access_key', 'private_key', 'client_secret', 'app_key', 'session_id',
+        'auth_header', 'bearer',
+    ];
+
+    /** @var list<string> */
+    private const SENSITIVE_LAST_TOKENS = [
+        'password', 'passwd', 'passphrase', 'pwd', 'secret', 'secrets',
+        'token', 'tokens', 'credential', 'credentials', 'cookie', 'cookies',
+        'dsn', 'authorization', 'apikey', 'passcode', 'pin',
+    ];
+
+    /** @var list<string> */
+    private const SENSITIVE_LAST_PAIRS = [
+        'api_key', 'access_key', 'private_key', 'app_key', 'signing_key',
+        'encryption_key', 'master_key', 'secret_key', 'auth_key', 'session_id',
+        'connection_string', 'set_cookie', 'proxy_authorization',
+    ];
+
+    private static function normalizeKeySnake(string $key): string
+    {
+        $s = (string) preg_replace('/([a-z0-9])([A-Z])/', '$1_$2', trim($key));
+        $s = (string) preg_replace('/([A-Z]+)([A-Z][a-z])/', '$1_$2', $s);
+
+        return strtolower(trim((string) preg_replace('/[^a-zA-Z0-9]+/', '_', $s), '_'));
+    }
+
+    /**
+     * Detect camelCase/snake_case/kebab-case sensitive credential keys while preserving safe audit metadata.
+     */
+    public static function isSensitiveKey(string $key): bool
+    {
+        $norm = self::normalizeKeySnake($key);
+        if ($norm === '' || in_array($norm, self::SAFE_AUDIT_META_KEYS, true)) {
+            return false;
+        }
+        foreach (self::SAFE_META_SUFFIXES as $sfx) {
+            if (str_ends_with($norm, $sfx)) {
+                return false;
+            }
+        }
+        if (in_array($norm, self::SENSITIVE_EXACT_KEYS, true)) {
+            return true;
+        }
+        $parts = array_values(array_filter(explode('_', $norm), static fn (string $p): bool => $p !== ''));
+        $n = count($parts);
+        if ($n === 0) {
+            return false;
+        }
+        if (in_array($parts[$n - 1], self::SENSITIVE_LAST_TOKENS, true)) {
+            return true;
+        }
+
+        return $n >= 2 && in_array($parts[$n - 2].'_'.$parts[$n - 1], self::SENSITIVE_LAST_PAIRS, true);
+    }
+
+    private static function shouldRedactSensitiveEntry(string $key, mixed $value): bool
+    {
+        if ($value === null || ! self::isSensitiveKey($key)) {
+            return false;
+        }
+        if (is_bool($value)) {
+            $norm = self::normalizeKeySnake($key);
+            foreach (self::SAFE_BOOL_PREFIXES as $pfx) {
+                if (str_starts_with($norm, $pfx)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Validate custom HTTP headers fail-closed against RFC 7230 and CRLF/NUL injection (RK-N04).
+     *
+     * @param  array<mixed, mixed>  $headers
+     * @return list<string>|null
+     */
+    public static function validateRequestHeaders(array $headers): ?array
+    {
+        $out = [];
+        foreach ($headers as $hk => $hv) {
+            if (! is_string($hk) || ! is_string($hv)) {
+                return null;
+            }
+            if (preg_match(self::HEADER_NAME_REGEX, $hk) !== 1 || preg_match('/[\r\n\x00]/', $hv) === 1) {
+                return null;
+            }
+            if (strtolower($hk) !== 'host') {
+                $out[] = "{$hk}: {$hv}";
+            }
+        }
+
+        return $out;
+    }
 
     /**
      * Fail-closed, symlink-safe 6-layer system prompt assembler.
@@ -236,7 +362,8 @@ final class RikkaGuard
         array $allowedHosts,
         bool $allowPrivateTargets = false,
         array $allowedPorts = [80, 443],
-        bool $resolveDns = false
+        bool $resolveDns = false,
+        ?callable $resolver = null
     ): ?array {
         $upperMethod = strtoupper(trim($method));
         if (! in_array($upperMethod, self::ALLOWED_METHODS, true)) {
@@ -281,7 +408,20 @@ final class RikkaGuard
 
         $pinnedIps = [];
         if ($resolveDns) {
-            if (filter_var($rawHost, FILTER_VALIDATE_IP) !== false) {
+            if ($resolver !== null) {
+                $resolvedList = $resolver($rawHost, $port);
+                if (! is_array($resolvedList) || $resolvedList === []) {
+                    return null;
+                }
+                foreach ($resolvedList as $rawIp) {
+                    $ip = explode('%', (string) $rawIp, 2)[0];
+                    if ($ip === '' || (! $allowPrivateTargets && self::isNonGlobalIp($ip))) {
+                        return null;
+                    }
+                    $pinnedIps[] = $ip;
+                }
+                $pinnedIps = array_values(array_unique($pinnedIps));
+            } elseif (filter_var($rawHost, FILTER_VALIDATE_IP) !== false) {
                 $pinnedIps = [$rawHost];
             } else {
                 $records = @dns_get_record($rawHost, DNS_A | DNS_AAAA);
@@ -395,7 +535,7 @@ final class RikkaGuard
                     break;
                 }
                 $count++;
-                if (is_string($k) && is_string($v) && preg_match(self::SENSITIVE_KEY_REGEX, trim($k)) === 1) {
+                if (is_string($k) && self::shouldRedactSensitiveEntry($k, $v)) {
                     $out[$k] = '[REDACTED]';
                 } else {
                     $cleanKey = is_string($k) ? self::sanitizeTextScalar($k, 256) : $k;
@@ -834,7 +974,11 @@ final class RikkaGuard
             if ($bytes[0] === 0x01 && $bytes[1] === 0x00 && array_slice($bytes, 2, 6) === [0, 0, 0, 0, 0, 0]) {
                 return true;
             }
-            if ($bytes[0] === 0x00 && $bytes[1] === 0x64 && $bytes[2] === 0xFF && $bytes[3] === 0x9B) {
+            // 64:ff9b::/96 (RFC 6052 well-known NAT64) and 64:ff9b:1::/48 (RFC 8215 local-use NAT64)
+            if (
+                array_slice($bytes, 0, 12) === [0x00, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0]
+                || array_slice($bytes, 0, 6) === [0x00, 0x64, 0xFF, 0x9B, 0x00, 0x01]
+            ) {
                 return true;
             }
 
@@ -956,8 +1100,14 @@ final class RikkaGuard
      * @param  array<string, mixed>  $scope
      * @return array<string, mixed>|null
      */
-    public static function scopeAllowsRequest(array $scope, string $method, string $url, ?string $now = null, bool $resolveDns = false): ?array
-    {
+    public static function scopeAllowsRequest(
+        array $scope,
+        string $method,
+        string $url,
+        ?string $now = null,
+        bool $resolveDns = false,
+        ?callable $resolver = null
+    ): ?array {
         if (self::validateScope($scope, $now) !== [] || ($scope['probing_mode'] ?? null) !== 'active_readonly') {
             return null;
         }
@@ -973,7 +1123,8 @@ final class RikkaGuard
             array_values($scope['authorized_hosts']),
             (bool) ($scope['allow_private_targets'] ?? false),
             array_values($scope['allowed_ports']),
-            $resolveDns
+            $resolveDns,
+            $resolver
         );
     }
 
@@ -983,17 +1134,22 @@ final class RikkaGuard
      * @param  array<string, mixed>  $scope
      * @return array<string, mixed>|null
      */
-    public static function scopeAllowsAndResolveRequest(array $scope, string $method, string $url, ?string $now = null): ?array
-    {
-        return self::scopeAllowsRequest($scope, $method, $url, $now, true);
+    public static function scopeAllowsAndResolveRequest(
+        array $scope,
+        string $method,
+        string $url,
+        ?string $now = null,
+        ?callable $resolver = null
+    ): ?array {
+        return self::scopeAllowsRequest($scope, $method, $url, $now, true, $resolver);
     }
 
     /**
      * Atomic fail-closed secure HTTP transport adapter (RK-N01).
      *
      * Binds scope gate, DNS pre-resolution, CURLOPT_RESOLVE pinned-IP dialing, TLS SNI/certificate
-     * verification, proxy-env bypass immunity, redirect-disabled enforcement, bounded body reads,
-     * and dual-hash chain-of-custody (`raw_sha256` & `redacted_sha256`) into one call.
+     * verification, proxy-env bypass immunity, CRLF/NUL header validation, total deadline timeout,
+     * redirect-disabled enforcement, bounded body reads, and dual-hash chain-of-custody into one call.
      *
      * @param  array<string, mixed>  $scope
      * @param  array<string, string>  $headers
@@ -1003,15 +1159,22 @@ final class RikkaGuard
         array $scope,
         string $method,
         string $url,
-        int $timeout = 5,
+        int|float $timeout = 5,
         int $maxBytes = 65536,
         ?string $now = null,
-        array $headers = []
+        array $headers = [],
+        ?callable $resolver = null,
+        ?string $caInfo = null
     ): ?array {
         if (! function_exists('curl_init')) {
             return null;
         }
-        $desc = self::scopeAllowsAndResolveRequest($scope, $method, $url, $now);
+        $validatedHeaders = self::validateRequestHeaders($headers);
+        if ($validatedHeaders === null) {
+            return null;
+        }
+
+        $desc = self::scopeAllowsAndResolveRequest($scope, $method, $url, $now, $resolver);
         if ($desc === null || empty($desc['pinned_ips'])) {
             return null;
         }
@@ -1028,18 +1191,14 @@ final class RikkaGuard
             return null;
         }
 
-        $reqHeaders = ['User-Agent: RikkaGuard/'.self::POLICY_VERSION];
-        foreach ($headers as $hk => $hv) {
-            if (strtolower((string) $hk) !== 'host') {
-                $reqHeaders[] = "{$hk}: {$hv}";
-            }
-        }
+        $reqHeaders = array_merge(['User-Agent: RikkaGuard/'.self::POLICY_VERSION], $validatedHeaders);
 
         $respHeaders = [];
         $rawBody = '';
         $cap = max(1, $maxBytes);
+        $timeoutMs = max(100, (int) round(((float) $timeout) * 1000));
 
-        curl_setopt_array($ch, [
+        $curlOpts = [
             CURLOPT_CUSTOMREQUEST => (string) $desc['method'],
             CURLOPT_NOBODY => $desc['method'] === 'HEAD',
             CURLOPT_RETURNTRANSFER => false,
@@ -1049,8 +1208,8 @@ final class RikkaGuard
             CURLOPT_NOPROXY => '*',
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_CONNECTTIMEOUT => max(1, $timeout),
-            CURLOPT_TIMEOUT => max(1, $timeout),
+            CURLOPT_CONNECTTIMEOUT_MS => $timeoutMs,
+            CURLOPT_TIMEOUT_MS => $timeoutMs,
             CURLOPT_RESOLVE => ["{$resolveHost}:{$port}:{$resolveIp}"],
             CURLOPT_HTTPHEADER => $reqHeaders,
             CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$respHeaders): int {
@@ -1070,14 +1229,33 @@ final class RikkaGuard
 
                 return strlen($chunk);
             },
-        ]);
+        ];
+
+        if (defined('CURLOPT_PROTOCOLS_STR')) {
+            $curlOpts[CURLOPT_PROTOCOLS_STR] = 'http,https';
+        } elseif (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+            $curlOpts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+        }
+        if (defined('CURLOPT_REDIR_PROTOCOLS_STR')) {
+            $curlOpts[CURLOPT_REDIR_PROTOCOLS_STR] = 'http,https';
+        } elseif (defined('CURLOPT_REDIR_PROTOCOLS') && defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+            $curlOpts[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+        }
+        if ($caInfo !== null && $caInfo !== '') {
+            $curlOpts[CURLOPT_CAINFO] = $caInfo;
+        }
+
+        curl_setopt_array($ch, $curlOpts);
 
         curl_exec($ch);
         $statusCode = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $errno = curl_errno($ch);
         curl_close($ch);
 
-        if ($statusCode <= 0 && $errno !== 0 && $errno !== CURLE_WRITE_ERROR) {
+        if ($errno !== 0 && $errno !== CURLE_WRITE_ERROR) {
+            return null;
+        }
+        if ($statusCode <= 0) {
             return null;
         }
 

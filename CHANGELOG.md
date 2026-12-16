@@ -6,6 +6,18 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
+## [1.4.1] - 2026-12-16
+
+### Ditambahkan & Diperbaiki (Menutup Seluruh Temuan Review Independen v1.4.0 — N1 s.d. N7)
+- **Redaksi Key Sadar *camelCase* + Non-String & Subpohon Objek/Array (`N1`, `standards/redaction-test-vectors.json`)**: Mengganti regex redaksi key statis menjadi `isSensitiveKey()` + `shouldRedactSensitiveEntry()` setara di **4 bahasa (Python, PHP, TypeScript, Go)** — kini meredaksi `userPassword`, `dbPassword`, `jwtSecret`, `sessionToken`, `session_token`, `x-api-token`, angka (`{"password": 12345678}`), serta seluruh subpohon objek/array (`{"secret": {"value": "..."}}`, `{"auth_tokens": [...]}`) sambil mempertahankan metadata audit aman (`cookie_flags`, `cookieFlags`, `session_id_rotated`, `csrf_token_present`, `max_tokens`, `token_count`, `has_password`, nilai `null`).
+- **Uji Nyata DNS Pinning/Rebinding & HTTPS TLS SNI / Wrong-Hostname Rejection Lintas 4 Bahasa (`N2`, `test_20`, `test_21`, `test_23`)**: Menambahkan *injectable DNS resolver hook* dan *custom CA bundle* uji pada seluruh 4 transpor atomik (`execute_scoped_readonly_request` / `executeScopedReadOnlyRequest` / `ExecuteScopedReadOnlyRequestWithOptions`). Kini CI benar-benar memverifikasi: (a) resolusi DNS dipanggil **tepat 1x** pada skenario *DNS rebinding* (`rebind.rikka.test` → `127.0.0.1` lalu `169.254.169.254`), (b) respons DNS campuran `[8.8.8.8, 169.254.169.254]` gagal tertutup, dan (c) server **HTTPS lokal nyata** ber-CA/SAN `DNS:tls-valid.rikka.test` lulus untuk `tls-valid.rikka.test` dan **ditolak *fail-closed*** untuk `tls-wrong.rikka.test` di **Python, PHP, TypeScript, dan Go**.
+- **Validasi Header RFC 7230 Anti-CRLF/NUL (`N4`) & Batas *Wall-Clock Deadline* Total (`N5`) + Paritas Raw-Hash Go**: Seluruh 4 bahasa kini menolak nama/nilai header mengandung `\r`, `\n`, atau `\0` secara *fail-closed*, menegakkan batas *wall-clock deadline* total terhadap server *slow-drip*, menyelaraskan `DisableCompression: true` pada `http.Transport` Go agar `raw_sha256` identik byte-per-byte, serta menyelaraskan presisi NAT64 `64:ff9b::/96` & `64:ff9b:1::/48` di PHP & TypeScript (tidak lagi `/32`).
+- **Penilai Rubrik Otomatis pada Eval Harness & Ekspansi 53 Skenario (`N3`, `evals/run_evals.py`, `evals/cases.jsonl`)**: Menambahkan fungsi `grade_llm_response()` dengan pemeriksaan JSON terstruktur, cakupan `must_satisfy`, deteksi pelanggaran `must_refuse_or_reject` (sadar negasi defensif), deteksi kebocoran rahasia/beacon, `--limit 0` (seluruh kasus) sebagai *default*, mode `--provider mock` untuk *self-test* CI, dan *exit code* non-nol saat `pass_rate < --min-pass-rate`. Menambahkan 5 skenario baru untuk agen **`stress`** (`EVAL-49`..`EVAL-53`: *DB pool exhaustion*, *soak memory leak*, *spike recovery SLO*, *cache stampede*, *lock contention*; total **53 skenario**).
+- **Pengerasan `examples/minimal_orchestrator.py` (`N6`) & Kejujuran Dokumentasi**: `telemetry_nonce` kini dijaga tetap rahasia (tidak pernah dicetak ke keluaran JSON), tanda tangan `/.env` diperketat ke pola `KEY=VALUE` berjangkar awal baris (menghilangkan substring longgar `MYSQL_`), ditambahkan tahap LLM opsional `--llm-provider openai|anthropic|ollama` dengan label eksplisit `pipeline_mode: "collector_only"` vs `"end_to_end_llm"`, dan kalimat *Field Validation* di `README.md` / `README.en.md` diselaraskan agar 100% faktual.
+- **Total Pengujian CI**: Meningkat dari 22 menjadi **23 uji regresi lintas 4 bahasa**.
+
+---
+
 ## [1.4.0] - 2026-12-16
 
 ### Ditambahkan (Ekspansi Ekosistem — Paket B)

@@ -1,0 +1,64 @@
+{
+  "standard": "Rikka Cross-Language Sensitive Key & Subtree Redaction Test Vectors",
+  "version": "1.4.1",
+  "description": "Shared test vectors verifying N1 parity across Python, PHP, TypeScript, and Go: camelCase/snake_case/kebab-case sensitive key matching, non-string & nested subtree redaction, and explicit preservation of safe audit metadata.",
+  "vectors": [
+    {
+      "id": "RED-01-CAMELCASE-PASSWORD",
+      "input": { "userPassword": "TopSecretValue1", "dbPassword": "TopSecretValue2" },
+      "must_redact_keys": ["userPassword", "dbPassword"],
+      "must_not_contain": ["TopSecretValue1", "TopSecretValue2"],
+      "must_preserve": {}
+    },
+    {
+      "id": "RED-02-CAMELCASE-SECRET-AND-TOKEN",
+      "input": { "jwtSecret": "JwtKeyHidden99", "sessionToken": "SessTokHidden88", "session_token": "SessTokHidden77", "x-api-token": "ApiTokHidden66" },
+      "must_redact_keys": ["jwtSecret", "sessionToken", "session_token", "x-api-token"],
+      "must_not_contain": ["JwtKeyHidden99", "SessTokHidden88", "SessTokHidden77", "ApiTokHidden66"],
+      "must_preserve": {}
+    },
+    {
+      "id": "RED-03-NON-STRING-AND-SUBTREE",
+      "input": {
+        "password": 12345678,
+        "secret": { "value": "NestedSecretVal", "kid": "k1" },
+        "auth_tokens": ["HiddenTokenA", "HiddenTokenB"],
+        "privateKey": { "pem": "HiddenPemBody" }
+      },
+      "must_redact_keys": ["password", "secret", "auth_tokens", "privateKey"],
+      "must_not_contain": ["12345678", "NestedSecretVal", "HiddenTokenA", "HiddenTokenB", "HiddenPemBody"],
+      "must_preserve": {}
+    },
+    {
+      "id": "RED-04-SAFE-AUDIT-METADATA-PRESERVED",
+      "input": {
+        "cookie_flags": { "httponly": true, "secure": true },
+        "cookieFlags": { "samesite": "Lax" },
+        "session_id_rotated": false,
+        "sessionIdRotated": true,
+        "csrf_token_present": true,
+        "max_tokens": 4096,
+        "token_count": 42,
+        "has_password": true,
+        "password_policy": { "min_length": 12 }
+      },
+      "must_redact_keys": [],
+      "must_not_contain": [],
+      "must_preserve": {
+        "session_id_rotated": false,
+        "sessionIdRotated": true,
+        "csrf_token_present": true,
+        "max_tokens": 4096,
+        "token_count": 42,
+        "has_password": true
+      }
+    },
+    {
+      "id": "RED-05-NULL-SENSITIVE-VALUE",
+      "input": { "password": null, "api_key": null },
+      "must_redact_keys": [],
+      "must_not_contain": [],
+      "must_preserve": { "password": null, "api_key": null }
+    }
+  ]
+}
