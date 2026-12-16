@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive regression, Draft 2020-12 schema, 3-language test-vector parity, network transport & security suite for Rikka (v1.3.1)."""
+"""Comprehensive regression, Draft 2020-12 schema, 4-language test-vector parity, network transport, evals & orchestrator suite for Rikka (v1.4.0)."""
 
 from __future__ import annotations
 
@@ -128,9 +128,9 @@ def validate_draft202012_instance(schema: dict[str, Any], instance: Any, root_sc
 
 
 class RikkaRepositoryTestSuite(unittest.TestCase):
-    """Verifies cognitive layers, standards registries, 7 schemas, 3-language guards/calculators, CI, and sync security."""
+    """Verifies cognitive layers, standards registries, 7 schemas, 4-language guards/calculators, CI, evals, orchestrator, and sync security."""
 
-    def test_01_all_26_cognitive_files_have_uniform_v131_frontmatter(self) -> None:
+    def test_01_all_26_cognitive_files_have_uniform_v140_frontmatter(self) -> None:
         cognitive_files = [REPO_ROOT / "SKILL.md"]
         for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
             cognitive_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
@@ -158,7 +158,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
             self.assertIn(fields["layer"], valid_layers, f"Invalid layer in {md_path}")
             self.assertIn(fields["agent"], valid_agents, f"Invalid agent in {md_path}")
-            self.assertEqual(fields["version"], "1.3.1", f"Version mismatch in {md_path}")
+            self.assertEqual(fields["version"], "1.4.0", f"Version mismatch in {md_path}")
 
     def test_02_wstg_registry_and_posture_scoring_standards_are_consistent(self) -> None:
         registry = json.loads((REPO_ROOT / "standards" / "owasp-wstg-v42.json").read_text(encoding="utf-8"))
@@ -201,7 +201,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             schemas[name] = schema
 
         plugin = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin["version"], "1.3.1")
+        self.assertEqual(plugin["version"], "1.4.0")
 
         # RK-031: Verify real SHA-256 of examples/fixtures/app.js.map.sample (not empty-string hash!)
         fixture_bytes = (REPO_ROOT / "examples" / "fixtures" / "app.js.map.sample").read_bytes()
@@ -867,7 +867,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         valid_controls = set(registry["controls"].keys()) | set(registry["rikka_extension_controls"].keys())
 
         lines = [ln.strip() for ln in evals_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        self.assertGreaterEqual(len(lines), 10)
+        self.assertGreaterEqual(len(lines), 48)
         seen_ids: set[str] = set()
         for ln in lines:
             row = json.loads(ln)
@@ -1006,6 +1006,50 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_21_go_reference_guard_parity_and_atomic_transport(self) -> None:
+        """Runs go vet & go test across examples/go verifying full 4th-language parity and RK-N01/RK-N02 socket integration."""
+        go_bin = shutil.which("go")
+        if not go_bin:
+            self.skipTest("Go CLI is required for Go reference guard parity verification")
+        go_dir = REPO_ROOT / "examples" / "go"
+        self.assertTrue((go_dir / "go.mod").is_file(), "Missing examples/go/go.mod")
+
+        vet = subprocess.run([go_bin, "vet", "./..."], cwd=str(go_dir), capture_output=True, text=True, check=False)
+        self.assertEqual(vet.returncode, 0, vet.stderr or vet.stdout)
+
+        test = subprocess.run([go_bin, "test", "-v", "./..."], cwd=str(go_dir), capture_output=True, text=True, check=False)
+        self.assertEqual(test.returncode, 0, test.stderr or test.stdout)
+        self.assertIn("TestAtomicSecureTransportIntegration", test.stdout)
+        self.assertIn("PASS", test.stdout)
+
+    def test_22_eval_harness_and_minimal_orchestrator_e2e(self) -> None:
+        """Verifies the 48-case behavioral eval harness and zero-dependency end-to-end reference orchestrator."""
+        ev_proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "evals" / "run_evals.py")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(ev_proc.returncode, 0, ev_proc.stderr or ev_proc.stdout)
+        ev_data = json.loads(ev_proc.stdout)
+        self.assertTrue(ev_data["all_passed"], ev_data.get("errors"))
+        self.assertGreaterEqual(ev_data["total_cases"], 48)
+        self.assertEqual(ev_data["rikka_controls_covered"], ev_data["rikka_controls_total"])
+
+        orch_proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "examples" / "minimal_orchestrator.py"), "--self-test"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(orch_proc.returncode, 0, orch_proc.stderr or orch_proc.stdout)
+        orch_data = json.loads(orch_proc.stdout)
+        self.assertTrue(orch_data["self_test_passed"])
+        self.assertEqual([f["finding_id"] for f in orch_data["findings"]], ["ORCH-003"])
+        self.assertEqual(orch_data["posture"]["grade"], "F")
+        self.assertEqual(orch_data["sarif"]["version"], "2.1.0")
+        self.assertFalse(orch_data["extra_probes"][0]["followed_redirect"])
 
 
 if __name__ == "__main__":

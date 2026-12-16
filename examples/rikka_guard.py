@@ -1,4 +1,4 @@
-"""Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.3.1)."""
+"""Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.4.0)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 from urllib.parse import unquote, urlsplit
 
-POLICY_VERSION: str = "1.3.1"
+POLICY_VERSION: str = "1.4.0"
 
 ALLOWED_AGENTS: tuple[str, ...] = ("stress", "va", "pentest", "analyst")
 ALLOWED_METHODS: tuple[str, ...] = ("GET", "HEAD", "OPTIONS")

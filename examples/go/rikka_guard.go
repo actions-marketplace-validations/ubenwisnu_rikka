@@ -1,0 +1,1599 @@
+// Package rikkaguard implements the reference Deterministic Host Guard, 6-Layer Brain Loader,
+// Evidence-Based Posture Engine, Scope Gate, Dual-Canary Anti-Soft-200 Filter, OASIS SARIF v2.1.0
+// Exporter, and Atomic Secure HTTP Transport Adapter (RK-N01) for Rikka (v1.4.0).
+//
+// Zero external dependencies — Go standard library only.
+package rikkaguard
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// PolicyVersion identifies the Rikka guard contract version implemented by this package.
+const PolicyVersion = "1.4.0"
+
+var (
+	allowedAgents  = map[string]bool{"stress": true, "va": true, "pentest": true, "analyst": true}
+	allowedMethods = map[string]bool{"GET": true, "HEAD": true, "OPTIONS": true}
+
+	domainWeights = []struct {
+		ID        string
+		MaxPoints int
+	}{
+		{"transport_crypto", 20},
+		{"http_headers_cookies", 15},
+		{"authentication_access", 20},
+		{"exposure_supply_chain", 20},
+		{"perimeter_waf_input", 15},
+		{"capacity_resilience", 10},
+	}
+
+	cognitiveLayers = []struct {
+		Folder   string
+		Filename string
+	}{
+		{"souls", "SOUL.md"},
+		{"rules", "RULES.md"},
+		{"skills", "SKILL.md"},
+		{"styles", "STYLE.md"},
+		{"workflows", "WORKFLOW.md"},
+		{"memorys", "MEMORY.md"},
+	}
+
+	defaultMutatingTokens = []string{
+		"artisan", "cancel", "clear", "cmd", "deactivate", "delete", "destroy",
+		"disable", "drop", "eval", "exec", "execute", "flush", "format",
+		"install", "kill", "logoff", "logout", "migrate", "purge", "reboot",
+		"remove", "reset", "restart", "revoke", "seed", "shell", "shutdown",
+		"signoff", "signout", "stop", "truncate", "uninstall", "unsubscribe", "wipe",
+	}
+
+	defaultConcatenatedSubstrings = []string{
+		"deactivate", "delete", "destroy", "logoff", "logout", "purge", "reboot",
+		"revoke", "shutdown", "signoff", "signout", "truncate", "uninstall", "unsubscribe",
+	}
+
+	frontmatterRe   = regexp.MustCompile(`(?s)\A---\r?\n.*?\r?\n---\r?\n*`)
+	namespaceRe     = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+	sessionNonceRe  = regexp.MustCompile(`^[a-zA-Z0-9_-]{4,64}$`)
+	controlRe       = regexp.MustCompile(`[\x00-\x1f\x7f]`)
+	smugglingRe     = regexp.MustCompile(`[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x{200b}-\x{200f}\x{202a}-\x{202e}\x{2066}-\x{2069}\x{feff}\x{e0000}-\x{e007f}]`)
+	cleanPathRe     = regexp.MustCompile(`^/[a-zA-Z0-9._\-~/]+$`)
+	canonicalIPv4Re = regexp.MustCompile(`^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$`)
+	singleNumericRe = regexp.MustCompile(`(?i)^(?:0x[0-9a-f]+|[0-9]+)$`)
+	numericHostRe   = regexp.MustCompile(`^[0-9.xXa-fA-F]+$`)
+	camelSplit1Re   = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+	camelSplit2Re   = regexp.MustCompile(`([A-Z]+)([A-Z][a-z])`)
+	tokenSplitRe    = regexp.MustCompile(`[._\-\s]+`)
+	nonAlnumRe      = regexp.MustCompile(`[^a-zA-Z0-9]`)
+	rfc3339Re       = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$`)
+	sensitiveKeyRe  = regexp.MustCompile(`(?i)^(?:.*[_-])?(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|bearer[_-]?token|id[_-]?token|csrf[_-]?token|xsrf[_-]?token|session[_-]?id|authorization|proxy-authorization|set-cookie|dsn|connection[_-]?string|credentials?)$|^(?:token|cookie|session)$`)
+
+	telemetryTagRe = regexp.MustCompile(`(?i)<\s*/?\s*untrusted_target_telemetry\b[^>]*>`)
+	extImgRe       = regexp.MustCompile(`(?i)!\[[^\]]*\]\(\s*<?https?://[^)\s>]+>?\s*\)`)
+	refImgRe       = regexp.MustCompile(`!\[[^\]]*\]\[[^\]]*\]`)
+	refLinkRe      = regexp.MustCompile(`(?im)^\s*\[[^\]]+\]:\s*https?://\S+`)
+	htmlImgRe      = regexp.MustCompile(`(?i)<img\b[^>]*>`)
+
+	canaryHexRe   = regexp.MustCompile(`(?i)\b[0-9a-f]{24,64}\b`)
+	canaryUUIDRe  = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+	canaryTSRe    = regexp.MustCompile(`\b\d{10,13}\b`)
+	wsCollapseRe  = regexp.MustCompile(`\s+`)
+	htmlShellRe   = regexp.MustCompile(`(?i)^\s*(?:<!DOCTYPE\s+html|<html[\s>])`)
+	htmlTitleRe   = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	sarifRuleName = regexp.MustCompile(`[^A-Za-z0-9_]`)
+
+	secretPatterns = []struct {
+		Re   *regexp.Regexp
+		Repl string
+	}{
+		{regexp.MustCompile(`(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`), "[REDACTED_PRIVATE_KEY]"},
+		{regexp.MustCompile(`(?i)\b(Bearer|Basic)\s+[A-Za-z0-9+/_=.\-]{12,}`), "$1 [REDACTED]"},
+		{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`), "[REDACTED_JWT]"},
+		{regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), "[REDACTED_AWS_KEY]"},
+		{regexp.MustCompile(`\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b`), "[REDACTED_GITHUB_TOKEN]"},
+		{regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{20,}\b`), "[REDACTED_GITHUB_TOKEN]"},
+		{regexp.MustCompile(`\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_\-]{16,}\b`), "[REDACTED_API_KEY]"},
+		{regexp.MustCompile(`\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b`), "[REDACTED_STRIPE_KEY]"},
+		{regexp.MustCompile(`\bAIza[0-9A-Za-z_\-]{35}\b`), "[REDACTED_GOOGLE_KEY]"},
+		{regexp.MustCompile(`\bxox[baprs]-[A-Za-z0-9\-]{12,}\b`), "[REDACTED_SLACK_TOKEN]"},
+		{regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.\-]*://[^/\s:@]+:)([^/\s@]+)(@)`), "$1[REDACTED]$3"},
+		{regexp.MustCompile(`(?i)((?:["']?(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|app[_-]?key|db[_-]?password|cookie|set-cookie)["']?)\s*[:=]\s*["']?)([^\s"',;}{)\]]{3,})(["']?)`), "$1[REDACTED]$3"},
+	}
+
+	nonGlobalPrefixes = mustParsePrefixes([]string{
+		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+		"192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15",
+		"198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
+		"::/128", "::1/128", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32",
+		"2002::/16", "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
+	})
+
+	mutatingOnce   sync.Once
+	mutatingSet    map[string]bool
+	concatSubsList []string
+)
+
+func mustParsePrefixes(cidrs []string) []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(cidrs))
+	for _, c := range cidrs {
+		out = append(out, netip.MustParsePrefix(c))
+	}
+	return out
+}
+
+func loadMutatingRules() (map[string]bool, []string) {
+	mutatingOnce.Do(func() {
+		mutatingSet = make(map[string]bool, len(defaultMutatingTokens))
+		for _, tok := range defaultMutatingTokens {
+			mutatingSet[tok] = true
+		}
+		concatSubsList = append([]string(nil), defaultConcatenatedSubstrings...)
+
+		_, file, _, ok := runtime.Caller(0)
+		if !ok {
+			return
+		}
+		jsonPath := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "standards", "mutating-tokens.json"))
+		info, err := os.Lstat(jsonPath)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return
+		}
+		raw, err := os.ReadFile(jsonPath)
+		if err != nil {
+			return
+		}
+		var doc struct {
+			Tokens                 []string `json:"tokens"`
+			ConcatenatedSubstrings []string `json:"concatenated_substrings"`
+		}
+		if json.Unmarshal(raw, &doc) == nil && len(doc.Tokens) > 0 {
+			m := make(map[string]bool, len(doc.Tokens))
+			for _, t := range doc.Tokens {
+				m[t] = true
+			}
+			mutatingSet = m
+			concatSubsList = doc.ConcatenatedSubstrings
+		}
+	})
+	return mutatingSet, concatSubsList
+}
+
+// StripFrontmatter removes a leading YAML frontmatter block from Markdown content.
+func StripFrontmatter(markdown string) string {
+	return strings.TrimSpace(frontmatterRe.ReplaceAllString(markdown, ""))
+}
+
+func hasSymlinkSegment(realRoot, candidate string) bool {
+	rel, err := filepath.Rel(realRoot, candidate)
+	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		return true
+	}
+	cursor := realRoot
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		cursor = filepath.Join(cursor, part)
+		fi, err := os.Lstat(cursor)
+		if err != nil {
+			return true
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveContainedFile(realRoot string, candidates []string) (string, error) {
+	for _, candidate := range candidates {
+		fi, err := os.Lstat(candidate)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return "", err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 || hasSymlinkSegment(realRoot, candidate) {
+			return "", fmt.Errorf("symlinked cognitive layer is forbidden: %s", candidate)
+		}
+		resolved, err := filepath.EvalSymlinks(candidate)
+		if err != nil {
+			return "", err
+		}
+		resolvedAbs, err := filepath.Abs(resolved)
+		if err != nil {
+			return "", err
+		}
+		rel, err := filepath.Rel(realRoot, resolvedAbs)
+		if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+			return "", fmt.Errorf("cognitive layer escapes project_root containment: %s", candidate)
+		}
+		rInfo, err := os.Stat(resolvedAbs)
+		if err != nil || !rInfo.Mode().IsRegular() {
+			return "", fmt.Errorf("cognitive layer is not a regular file: %s", candidate)
+		}
+		return resolvedAbs, nil
+	}
+	return "", nil
+}
+
+// AssembleSystemPrompt loads Rikka's 6 cognitive layers + shared attack-taxonomy memory fail-closed.
+func AssembleSystemPrompt(projectRoot, agent, namespace string) (string, error) {
+	if !allowedAgents[agent] {
+		return "", fmt.Errorf("unsupported Rikka agent key: %s", agent)
+	}
+	if namespace == "" {
+		namespace = "rikka"
+	}
+	if !namespaceRe.MatchString(namespace) {
+		return "", fmt.Errorf("invalid Rikka namespace: %s", namespace)
+	}
+
+	rootInfo, err := os.Lstat(projectRoot)
+	if err != nil {
+		return "", fmt.Errorf("project root directory does not exist: %s", projectRoot)
+	}
+	if rootInfo.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("refusing symlinked project_root: %s", projectRoot)
+	}
+	if !rootInfo.IsDir() {
+		return "", fmt.Errorf("project root is not a directory: %s", projectRoot)
+	}
+	realRoot, err := filepath.EvalSymlinks(projectRoot)
+	if err != nil {
+		return "", err
+	}
+	realRoot, err = filepath.Abs(realRoot)
+	if err != nil {
+		return "", err
+	}
+
+	sections := make([]string, 0, len(cognitiveLayers)+1)
+	for _, layer := range cognitiveLayers {
+		resolved, err := resolveContainedFile(realRoot, []string{
+			filepath.Join(realRoot, ".agents", layer.Folder, namespace, agent, layer.Filename),
+			filepath.Join(realRoot, layer.Folder, agent, layer.Filename),
+		})
+		if err != nil {
+			return "", err
+		}
+		if resolved == "" {
+			return "", fmt.Errorf("missing required Rikka cognitive layer [%s/%s/%s]", layer.Folder, agent, layer.Filename)
+		}
+		raw, err := os.ReadFile(resolved)
+		if err != nil {
+			return "", err
+		}
+		body := StripFrontmatter(string(raw))
+		if body == "" {
+			return "", fmt.Errorf("empty Rikka cognitive layer [%s]", resolved)
+		}
+		sections = append(sections, body)
+	}
+
+	taxPath, err := resolveContainedFile(realRoot, []string{
+		filepath.Join(realRoot, ".agents", "memorys", namespace, "attack-taxonomy", "MEMORY.md"),
+		filepath.Join(realRoot, "memorys", "attack-taxonomy", "MEMORY.md"),
+	})
+	if err != nil {
+		return "", err
+	}
+	if taxPath == "" {
+		return "", errors.New("missing required Rikka shared attack-taxonomy/MEMORY.md")
+	}
+	rawTax, err := os.ReadFile(taxPath)
+	if err != nil {
+		return "", err
+	}
+	sections = append(sections, StripFrontmatter(string(rawTax)))
+	return strings.Join(sections, "\n\n---\n\n"), nil
+}
+
+// SanitizeReadOnlyPath validates and normalizes a strictly read-only HTTP path.
+// Returns ("", false) when blocked.
+func SanitizeReadOnlyPath(rawPath string, allowedPrefixes []string) (string, bool) {
+	candidate := strings.TrimSpace(rawPath)
+	if candidate == "" || len(candidate) > 160 || controlRe.MatchString(candidate) {
+		return "", false
+	}
+
+	decoded := candidate
+	for i := 0; i < 3; i++ {
+		nxt, err := url.PathUnescape(decoded)
+		if err != nil {
+			// Fallback: unescape valid %XX sequences manually like Python unquote
+			nxt = decoded
+		}
+		if controlRe.MatchString(nxt) {
+			return "", false
+		}
+		if nxt == decoded {
+			break
+		}
+		decoded = nxt
+	}
+
+	if strings.Contains(decoded, "%") ||
+		strings.Contains(decoded, "://") ||
+		strings.Contains(decoded, `\`) ||
+		strings.Contains(decoded, "?") ||
+		strings.Contains(decoded, "#") ||
+		strings.Contains(decoded, "//") {
+		return "", false
+	}
+
+	if !strings.HasPrefix(decoded, "/") {
+		decoded = "/" + decoded
+	}
+	if !cleanPathRe.MatchString(decoded) {
+		return "", false
+	}
+
+	mutating, concats := loadMutatingRules()
+	trimmed := strings.Trim(decoded, "/")
+	if trimmed != "" {
+		for _, segment := range strings.Split(trimmed, "/") {
+			if segment == "." || segment == ".." {
+				return "", false
+			}
+			camel := camelSplit1Re.ReplaceAllString(segment, "$1 $2")
+			camel = camelSplit2Re.ReplaceAllString(camel, "$1 $2")
+			for _, tok := range tokenSplitRe.Split(strings.ToLower(camel), -1) {
+				if tok != "" && mutating[tok] {
+					return "", false
+				}
+			}
+			compact := strings.ToLower(nonAlnumRe.ReplaceAllString(segment, ""))
+			for _, sub := range concats {
+				if strings.Contains(compact, sub) {
+					return "", false
+				}
+			}
+		}
+	}
+
+	if allowedPrefixes != nil {
+		matched := false
+		for _, p := range allowedPrefixes {
+			if p == "" {
+				continue
+			}
+			base := strings.TrimRight(p, "/")
+			if base == "" || decoded == base || strings.HasPrefix(decoded, base+"/") {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return "", false
+		}
+	}
+
+	return decoded, true
+}
+
+// IsNonGlobalIP returns true for any invalid, private, loopback, link-local, CGNAT,
+// NAT64, documentation, multicast, IPv4-mapped non-global, or special-purpose IP.
+func IsNonGlobalIP(ipStr string) bool {
+	s := strings.TrimSpace(strings.Trim(ipStr, "[]"))
+	if idx := strings.IndexByte(s, '%'); idx != -1 {
+		s = s[:idx]
+	}
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return true
+	}
+	if addr.Is4In6() {
+		addr = addr.Unmap()
+	}
+	if !addr.IsGlobalUnicast() {
+		return true
+	}
+	for _, pfx := range nonGlobalPrefixes {
+		if pfx.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDisallowedTargetHost(host string) bool {
+	if host == "localhost" || host == "localhost.localdomain" || host == "metadata.google.internal" {
+		return true
+	}
+	if singleNumericRe.MatchString(host) {
+		return true
+	}
+	if !strings.Contains(host, ":") && numericHostRe.MatchString(host) {
+		if !canonicalIPv4Re.MatchString(host) {
+			return true
+		}
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return IsNonGlobalIP(host)
+	}
+	return false
+}
+
+// RequestDescriptor represents a validated, normalized read-only HTTP request.
+type RequestDescriptor struct {
+	Method          string   `json:"method"`
+	URL             string   `json:"url"`
+	Host            string   `json:"host"`
+	Port            int      `json:"port"`
+	Path            string   `json:"path"`
+	FollowRedirects bool     `json:"follow_redirects"`
+	PinnedIPs       []string `json:"pinned_ips"`
+}
+
+// ValidateReadOnlyRequest enforces method, allowlist, port, SSRF IP, and read-only path rules.
+func ValidateReadOnlyRequest(
+	method string,
+	rawURL string,
+	allowedHosts []string,
+	allowPrivateTargets bool,
+	allowedPorts []int,
+	resolveDNS bool,
+) (*RequestDescriptor, bool) {
+	upperMethod := strings.ToUpper(strings.TrimSpace(method))
+	if !allowedMethods[upperMethod] {
+		return nil, false
+	}
+
+	hostAllow := make(map[string]bool, len(allowedHosts))
+	for _, h := range allowedHosts {
+		n := strings.ToLower(strings.Trim(strings.TrimSpace(h), "[]"))
+		if n != "" {
+			hostAllow[n] = true
+		}
+	}
+	portAllow := make(map[int]bool, len(allowedPorts))
+	for _, p := range allowedPorts {
+		portAllow[p] = true
+	}
+	if len(hostAllow) == 0 || len(portAllow) == 0 {
+		return nil, false
+	}
+
+	trimmedURL := strings.TrimSpace(rawURL)
+	if strings.Contains(trimmedURL, "#") {
+		return nil, false
+	}
+	u, err := url.Parse(trimmedURL)
+	if err != nil {
+		return nil, false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return nil, false
+	}
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, false
+	}
+
+	host := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+	if host == "" || !hostAllow[host] {
+		return nil, false
+	}
+
+	defaultPort := 80
+	if scheme == "https" {
+		defaultPort = 443
+	}
+	effectivePort := defaultPort
+	if ps := u.Port(); ps != "" {
+		p, err := strconv.Atoi(ps)
+		if err != nil || p < 1 || p > 65535 {
+			return nil, false
+		}
+		effectivePort = p
+	}
+	if !portAllow[effectivePort] {
+		return nil, false
+	}
+
+	if !allowPrivateTargets && isDisallowedTargetHost(host) {
+		return nil, false
+	}
+
+	pinnedIPs := make([]string, 0)
+	if resolveDNS {
+		ips, err := net.DefaultResolver.LookupIPAddr(context.Background(), host)
+		if err != nil || len(ips) == 0 {
+			return nil, false
+		}
+		seen := make(map[string]bool, len(ips))
+		for _, ipAddr := range ips {
+			s := ipAddr.IP.String()
+			if !allowPrivateTargets && IsNonGlobalIP(s) {
+				return nil, false
+			}
+			if !seen[s] {
+				seen[s] = true
+				pinnedIPs = append(pinnedIPs, s)
+			}
+		}
+		if len(pinnedIPs) == 0 {
+			return nil, false
+		}
+	}
+
+	rawPath := u.EscapedPath()
+	if rawPath == "" {
+		rawPath = "/"
+	}
+	safePath := "/"
+	if rawPath != "/" {
+		var ok bool
+		safePath, ok = SanitizeReadOnlyPath(rawPath, nil)
+		if !ok {
+			return nil, false
+		}
+	}
+
+	hostFmt := host
+	if strings.Contains(host, ":") {
+		hostFmt = "[" + host + "]"
+	}
+	portSuffix := ""
+	if effectivePort != defaultPort {
+		portSuffix = ":" + strconv.Itoa(effectivePort)
+	}
+
+	return &RequestDescriptor{
+		Method:          upperMethod,
+		URL:             fmt.Sprintf("%s://%s%s%s", scheme, hostFmt, portSuffix, safePath),
+		Host:            host,
+		Port:            effectivePort,
+		Path:            safePath,
+		FollowRedirects: false,
+		PinnedIPs:       pinnedIPs,
+	}, true
+}
+
+// RedactSecrets deterministically masks private keys, tokens, credentials, and DSNs.
+func RedactSecrets(text string) string {
+	if text == "" {
+		return ""
+	}
+	out := text
+	for _, pat := range secretPatterns {
+		out = pat.Re.ReplaceAllString(out, pat.Repl)
+	}
+	return out
+}
+
+func sanitizeTextScalar(text string, maxLength int) string {
+	clean := smugglingRe.ReplaceAllString(text, "")
+	runes := []rune(clean)
+	if len(runes) > maxLength {
+		clean = string(runes[:maxLength]) + "...[TRUNCATED]"
+	}
+	clean = telemetryTagRe.ReplaceAllString(clean, "[ESCAPED_TELEMETRY_TAG]")
+	clean = extImgRe.ReplaceAllString(clean, "[STRIPPED_EXTERNAL_IMAGE]")
+	clean = refImgRe.ReplaceAllString(clean, "[STRIPPED_REFERENCE_IMAGE]")
+	clean = refLinkRe.ReplaceAllString(clean, "[STRIPPED_REFERENCE_LINK]")
+	clean = htmlImgRe.ReplaceAllString(clean, "[STRIPPED_HTML_IMAGE]")
+	return RedactSecrets(clean)
+}
+
+// SanitizeStructure recursively strips smuggling chars, image beacons, and secrets from JSON-like trees.
+func SanitizeStructure(value any, maxFieldLength, maxDepth, depth, maxArrayItems, maxObjectKeys int) any {
+	if depth > maxDepth {
+		return "[TRUNCATED_MAX_DEPTH]"
+	}
+	switch typed := value.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for k := range typed {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		out := make(map[string]any, len(keys))
+		for idx, k := range keys {
+			if idx >= maxObjectKeys {
+				out["_truncated_keys"] = true
+				break
+			}
+			v := typed[k]
+			if _, isStr := v.(string); isStr && sensitiveKeyRe.MatchString(strings.TrimSpace(k)) {
+				out[k] = "[REDACTED]"
+			} else {
+				cleanK := sanitizeTextScalar(k, 256)
+				out[cleanK] = SanitizeStructure(v, maxFieldLength, maxDepth, depth+1, maxArrayItems, maxObjectKeys)
+			}
+		}
+		return out
+	case []any:
+		limit := len(typed)
+		if limit > maxArrayItems {
+			limit = maxArrayItems
+		}
+		out := make([]any, 0, limit+1)
+		for i := 0; i < limit; i++ {
+			out = append(out, SanitizeStructure(typed[i], maxFieldLength, maxDepth, depth+1, maxArrayItems, maxObjectKeys))
+		}
+		if len(typed) > maxArrayItems {
+			out = append(out, "...[TRUNCATED_ARRAY_ITEMS]")
+		}
+		return out
+	case string:
+		return sanitizeTextScalar(typed, maxFieldLength)
+	default:
+		return value
+	}
+}
+
+func truncateUTF8Bytes(b []byte, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if len(b) <= limit {
+		return string(b)
+	}
+	cut := b[:limit]
+	for len(cut) > 0 && !utf8.Valid(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	return string(cut)
+}
+
+func marshalNoEscape(v any, indent bool) ([]byte, error) {
+	var sb strings.Builder
+	enc := json.NewEncoder(&sb)
+	enc.SetEscapeHTML(false)
+	if indent {
+		enc.SetIndent("", "  ")
+	}
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return []byte(strings.TrimSuffix(sb.String(), "\n")), nil
+}
+
+// WrapUntrustedTelemetry isolates sanitized telemetry inside an XML fence enforcing a strict UTF-8 byte cap.
+func WrapUntrustedTelemetry(telemetry map[string]any, maxPayloadBytes, maxFieldLength int, sessionNonce string) (string, error) {
+	if maxPayloadBytes <= 0 {
+		maxPayloadBytes = 65536
+	}
+	if maxFieldLength <= 0 {
+		maxFieldLength = 4096
+	}
+	tagName := "untrusted_target_telemetry"
+	if sessionNonce != "" {
+		if !sessionNonceRe.MatchString(sessionNonce) {
+			return "", errors.New("invalid session_nonce format")
+		}
+		tagName = tagName + "_" + sessionNonce
+	}
+
+	sanitized := SanitizeStructure(telemetry, maxFieldLength, 12, 0, 50, 60)
+	encoded, err := marshalNoEscape(sanitized, true)
+	if err != nil {
+		return "", err
+	}
+	serialized := string(encoded)
+
+	if len(encoded) > maxPayloadBytes {
+		compact, err := marshalNoEscape(sanitized, false)
+		if err != nil {
+			return "", err
+		}
+		if len(compact) <= maxPayloadBytes {
+			serialized = string(compact)
+		} else {
+			budget := maxPayloadBytes - 140
+			if budget < 16 {
+				budget = 16
+			}
+			for {
+				preview := truncateUTF8Bytes(compact, budget)
+				wrapper := map[string]any{
+					"_truncated":        true,
+					"original_bytes":    len(encoded),
+					"max_payload_bytes": maxPayloadBytes,
+					"preview":           preview,
+				}
+				cand, err := marshalNoEscape(wrapper, false)
+				if err != nil {
+					return "", err
+				}
+				if len(cand) <= maxPayloadBytes || budget <= 0 {
+					serialized = string(cand)
+					break
+				}
+				overshoot := len(cand) - maxPayloadBytes
+				step := overshoot
+				if step < 16 {
+					step = 16
+				}
+				budget -= step
+				if budget < 0 {
+					budget = 0
+				}
+			}
+		}
+	}
+
+	return fmt.Sprintf("<%s>\n%s\n</%s>", tagName, serialized, tagName), nil
+}
+
+// PostureFinding represents the minimal deterministic fields required to derive Hard-Cap flags.
+type PostureFinding struct {
+	Severity   string   `json:"severity"`
+	Confidence string   `json:"confidence"`
+	Verified   bool     `json:"verified"`
+	KEV        bool     `json:"kev"`
+	Tags       []string `json:"tags"`
+}
+
+// HardCap records a deterministic posture score ceiling triggered by verified evidence or coverage.
+type HardCap struct {
+	CapID    string `json:"cap_id"`
+	MaxScore int    `json:"max_score"`
+	Reason   string `json:"reason"`
+}
+
+// PostureResult is the deterministic output of CalculatePostureScore.
+type PostureResult struct {
+	PolicyVersion     string              `json:"policy_version"`
+	OverallScore      *float64            `json:"overall_score"`
+	Grade             string              `json:"grade"`
+	Coverage          float64             `json:"coverage"`
+	Domains           map[string]*float64 `json:"domains"`
+	UnassessedDomains []string            `json:"unassessed_domains"`
+	OutOfScopeDomains []string            `json:"out_of_scope_domains"`
+	TriggeredHardCaps []HardCap           `json:"triggered_hard_caps"`
+}
+
+func scoreToGrade(score float64) string {
+	switch {
+	case score >= 95.0:
+		return "A+"
+	case score >= 88.0:
+		return "A"
+	case score >= 78.0:
+		return "B"
+	case score >= 65.0:
+		return "C"
+	case score >= 50.0:
+		return "D"
+	default:
+		return "F"
+	}
+}
+
+// DerivePostureFlags deterministically computes Hard-Cap flags from verified findings only.
+func DerivePostureFlags(findings []PostureFinding) map[string]bool {
+	flags := map[string]bool{
+		"unpatched_kev_high_confidence":     false,
+		"verified_critical_high_confidence": false,
+		"public_oob_mgmt_or_db":             false,
+		"verified_high_high_confidence":     false,
+		"client_secret_or_writable_upload":  false,
+	}
+	verifiedMedium := 0
+	for _, f := range findings {
+		if !f.Verified {
+			continue
+		}
+		sev := strings.ToLower(f.Severity)
+		highConf := strings.ToLower(f.Confidence) == "high"
+		tagSet := make(map[string]bool, len(f.Tags))
+		for _, t := range f.Tags {
+			tagSet[t] = true
+		}
+		if highConf && (f.KEV || tagSet["unpatched_kev"]) {
+			flags["unpatched_kev_high_confidence"] = true
+		}
+		if highConf && (sev == "critical" || tagSet["exposed_sensitive_artifact"]) {
+			flags["verified_critical_high_confidence"] = true
+		}
+		if tagSet["public_oob_mgmt"] || tagSet["public_database"] {
+			flags["public_oob_mgmt_or_db"] = true
+		}
+		if highConf && sev == "high" {
+			flags["verified_high_high_confidence"] = true
+		}
+		if tagSet["client_bundle_secret"] || tagSet["writable_upload"] {
+			flags["client_secret_or_writable_upload"] = true
+		}
+		if sev == "medium" {
+			verifiedMedium++
+		}
+	}
+	if verifiedMedium >= 2 {
+		flags["client_secret_or_writable_upload"] = true
+	}
+	return flags
+}
+
+// CalculatePostureScore computes the evidence-based 6-domain security posture score and grade.
+// Pass a nil slice in domainChecks["capacity_resilience"] (key present with nil value) to mark out-of-scope.
+func CalculatePostureScore(
+	domainChecks map[string][]string,
+	rootReachable bool,
+	flags map[string]bool,
+	findings []PostureFinding,
+) PostureResult {
+	activeFlags := DerivePostureFlags(findings)
+	for k, v := range flags {
+		if v {
+			activeFlags[k] = true
+		}
+	}
+
+	domainsOut := make(map[string]*float64, len(domainWeights))
+	unassessed := make([]string, 0)
+	outOfScope := make([]string, 0)
+	earnedPoints := 0.0
+	activeMax := 0
+	assessedMax := 0
+
+	for _, dom := range domainWeights {
+		checks, keyPresent := domainChecks[dom.ID]
+		if dom.ID == "capacity_resilience" && keyPresent && checks == nil {
+			domainsOut[dom.ID] = nil
+			outOfScope = append(outOfScope, dom.ID)
+			continue
+		}
+
+		activeMax += dom.MaxPoints
+
+		if dom.ID == "http_headers_cookies" && !rootReachable {
+			z := 0.0
+			domainsOut[dom.ID] = &z
+			assessedMax += dom.MaxPoints
+			continue
+		}
+
+		inScope := make([]string, 0, len(checks))
+		hasEvidence := false
+		for _, st := range checks {
+			if st == "not_applicable" {
+				continue
+			}
+			inScope = append(inScope, st)
+			if st == "pass" || st == "fail" {
+				hasEvidence = true
+			}
+		}
+
+		if !hasEvidence {
+			if !rootReachable {
+				z := 0.0
+				domainsOut[dom.ID] = &z
+				assessedMax += dom.MaxPoints
+			} else {
+				domainsOut[dom.ID] = nil
+				unassessed = append(unassessed, dom.ID)
+			}
+			continue
+		}
+
+		passed := 0
+		for _, st := range inScope {
+			if st == "pass" {
+				passed++
+			}
+		}
+		sc := math.Round((float64(passed)/float64(len(inScope)))*float64(dom.MaxPoints)*10.0) / 10.0
+		domainsOut[dom.ID] = &sc
+		earnedPoints += sc
+		assessedMax += dom.MaxPoints
+	}
+
+	coverage := 0.0
+	if activeMax > 0 {
+		coverage = float64(assessedMax) / float64(activeMax)
+	}
+	var overall *float64
+	if assessedMax > 0 {
+		val := math.Round((earnedPoints/float64(assessedMax))*1000.0) / 10.0
+		overall = &val
+	}
+
+	hardCaps := make([]HardCap, 0)
+	if activeFlags["unpatched_kev_high_confidence"] || activeFlags["verified_critical_high_confidence"] {
+		hardCaps = append(hardCaps, HardCap{
+			CapID:    "HC-KEV-OR-CRITICAL",
+			MaxScore: 49,
+			Reason:   "Confirmed unpatched CISA KEV or verified Critical exposure (Confidence: High).",
+		})
+	}
+	if activeFlags["public_oob_mgmt_or_db"] || activeFlags["verified_high_high_confidence"] {
+		hardCaps = append(hardCaps, HardCap{
+			CapID:    "HC-OOB-MGMT-OR-HIGH",
+			MaxScore: 64,
+			Reason:   "Public out-of-band management/database exposure or verified High finding.",
+		})
+	}
+	if activeFlags["client_secret_or_writable_upload"] {
+		hardCaps = append(hardCaps, HardCap{
+			CapID:    "HC-VENDOR-NEGLIGENCE",
+			MaxScore: 77,
+			Reason:   "Verified client-bundle secret leak, writable upload path, or multiple Medium findings.",
+		})
+	}
+	evidenceCapTriggered := len(hardCaps) > 0
+	if overall != nil && coverage < 0.9 {
+		hardCaps = append(hardCaps, HardCap{
+			CapID:    "HC-INSUFFICIENT-COVERAGE",
+			MaxScore: 94,
+			Reason:   "Less than 90% of in-scope domain weight has pass/fail evidence; A+ is unavailable.",
+		})
+	}
+
+	if overall != nil {
+		for _, c := range hardCaps {
+			if *overall > float64(c.MaxScore) {
+				v := float64(c.MaxScore)
+				overall = &v
+			}
+		}
+	}
+
+	grade := "UNASSESSED"
+	if overall != nil && (coverage >= 0.5 || evidenceCapTriggered) {
+		grade = scoreToGrade(*overall)
+	}
+
+	return PostureResult{
+		PolicyVersion:     PolicyVersion,
+		OverallScore:      overall,
+		Grade:             grade,
+		Coverage:          math.Round(coverage*1000.0) / 1000.0,
+		Domains:           domainsOut,
+		UnassessedDomains: unassessed,
+		OutOfScopeDomains: outOfScope,
+		TriggeredHardCaps: hardCaps,
+	}
+}
+
+func parseRFC3339Strict(raw any) (time.Time, bool) {
+	s, ok := raw.(string)
+	if !ok || !rfc3339Re.MatchString(s) {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+// ValidateScope validates runtime Rules of Engagement (RoE) scope invariants.
+func ValidateScope(scope map[string]any, nowRFC3339 string) []string {
+	errs := make([]string, 0)
+	required := []string{
+		"scope_id", "roe_reference", "authorized_by", "valid_from", "valid_until",
+		"environment", "probing_mode", "authorized_hosts", "allowed_ports", "follow_redirects",
+	}
+	for _, k := range required {
+		if _, exists := scope[k]; !exists {
+			errs = append(errs, "missing:"+k)
+		}
+	}
+	if len(errs) > 0 {
+		return errs
+	}
+
+	start, okStart := parseRFC3339Strict(scope["valid_from"])
+	end, okEnd := parseRFC3339Strict(scope["valid_until"])
+	if !okStart {
+		errs = append(errs, "invalid:valid_from")
+	}
+	if !okEnd {
+		errs = append(errs, "invalid:valid_until")
+	}
+	if okStart && okEnd {
+		if !end.After(start) {
+			errs = append(errs, "window:valid_until_not_after_valid_from")
+		}
+		var current time.Time
+		if nowRFC3339 == "" {
+			current = time.Now().UTC()
+		} else {
+			var okNow bool
+			current, okNow = parseRFC3339Strict(nowRFC3339)
+			if !okNow {
+				errs = append(errs, "invalid:now")
+			}
+		}
+		if !current.IsZero() {
+			if current.Before(start) {
+				errs = append(errs, "window:not_yet_valid")
+			} else if current.After(end) {
+				errs = append(errs, "window:expired")
+			}
+		}
+	}
+
+	env, _ := scope["environment"].(string)
+	switch env {
+	case "Production", "Staging", "UAT", "Development":
+	default:
+		errs = append(errs, "invalid:environment")
+	}
+
+	mode, _ := scope["probing_mode"].(string)
+	if mode != "passive_only" && mode != "active_readonly" {
+		errs = append(errs, "invalid:probing_mode")
+	}
+
+	fr, frOk := scope["follow_redirects"].(bool)
+	if !frOk || fr {
+		errs = append(errs, "invalid:follow_redirects_must_be_false")
+	}
+
+	hosts, okHosts := extractStringSlice(scope["authorized_hosts"])
+	if !okHosts || len(hosts) == 0 {
+		errs = append(errs, "invalid:authorized_hosts")
+	} else {
+		for _, h := range hosts {
+			if strings.TrimSpace(h) == "" {
+				errs = append(errs, "invalid:authorized_hosts")
+				break
+			}
+		}
+	}
+
+	ports, okPorts := extractPortSlice(scope["allowed_ports"])
+	if !okPorts || len(ports) == 0 {
+		errs = append(errs, "invalid:allowed_ports")
+	}
+
+	if stressEnabled, ok := scope["stress_testing_enabled"].(bool); ok && stressEnabled {
+		kill, okKill := scope["stress_kill_switch"].(map[string]any)
+		abortVal, _ := kill["abort_on_breach"].(bool)
+		if !okKill || !abortVal {
+			errs = append(errs, "stress:kill_switch_required")
+		} else if env == "Production" {
+			mwVal, _ := kill["maintenance_window_approved"].(bool)
+			if !mwVal {
+				errs = append(errs, "stress:production_maintenance_window_not_approved")
+			}
+		}
+	}
+
+	return errs
+}
+
+func extractStringSlice(raw any) ([]string, bool) {
+	switch v := raw.(type) {
+	case []string:
+		return v, true
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, s)
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+func extractPortSlice(raw any) ([]int, bool) {
+	switch v := raw.(type) {
+	case []int:
+		for _, p := range v {
+			if p < 1 || p > 65535 {
+				return nil, false
+			}
+		}
+		return v, true
+	case []any:
+		out := make([]int, 0, len(v))
+		for _, item := range v {
+			switch num := item.(type) {
+			case float64:
+				if num != math.Trunc(num) || num < 1 || num > 65535 {
+					return nil, false
+				}
+				out = append(out, int(num))
+			case int:
+				if num < 1 || num > 65535 {
+					return nil, false
+				}
+				out = append(out, num)
+			default:
+				return nil, false
+			}
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+// ScopeAllowsRequest is the fail-closed gate combining ValidateScope and ValidateReadOnlyRequest.
+func ScopeAllowsRequest(scope map[string]any, method, rawURL, nowRFC3339 string, resolveDNS bool) (*RequestDescriptor, bool) {
+	if len(ValidateScope(scope, nowRFC3339)) > 0 {
+		return nil, false
+	}
+	if mode, _ := scope["probing_mode"].(string); mode != "active_readonly" {
+		return nil, false
+	}
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return nil, false
+	}
+	if rawPrefixes, hasPfx := scope["allowed_path_prefixes"]; hasPfx && rawPrefixes != nil {
+		prefixes, ok := extractStringSlice(rawPrefixes)
+		if ok && len(prefixes) > 0 {
+			p := u.EscapedPath()
+			if p == "" {
+				p = "/"
+			}
+			if _, okPath := SanitizeReadOnlyPath(p, prefixes); !okPath {
+				return nil, false
+			}
+		}
+	}
+
+	hosts, _ := extractStringSlice(scope["authorized_hosts"])
+	ports, _ := extractPortSlice(scope["allowed_ports"])
+	allowPriv, _ := scope["allow_private_targets"].(bool)
+
+	return ValidateReadOnlyRequest(method, rawURL, hosts, allowPriv, ports, resolveDNS)
+}
+
+// ScopeAllowsAndResolveRequest enforces ScopeAllowsRequest with mandatory DNS resolution and IP pinning.
+func ScopeAllowsAndResolveRequest(scope map[string]any, method, rawURL, nowRFC3339 string) (*RequestDescriptor, bool) {
+	return ScopeAllowsRequest(scope, method, rawURL, nowRFC3339, true)
+}
+
+// ScopedHTTPResponse holds the verified result and dual-hash chain-of-custody from ExecuteScopedReadOnlyRequest.
+type ScopedHTTPResponse struct {
+	URL              string            `json:"url"`
+	Method           string            `json:"method"`
+	Host             string            `json:"host"`
+	Port             int               `json:"port"`
+	PinnedIP         string            `json:"pinned_ip"`
+	FollowedRedirect bool              `json:"followed_redirect"`
+	StatusCode       int               `json:"status_code"`
+	Headers          map[string]string `json:"headers"`
+	Body             string            `json:"body"`
+	RedactedBody     string            `json:"redacted_body"`
+	RawSHA256        string            `json:"raw_sha256"`
+	RedactedSHA256   string            `json:"redacted_sha256"`
+}
+
+// ExecuteScopedReadOnlyRequest is the atomic fail-closed secure HTTP transport adapter (RK-N01).
+//
+// It binds scope gate, DNS pre-resolution, pinned-IP socket dialing (zero DNS re-resolution),
+// TLS SNI/certificate verification, proxy-env bypass immunity (Proxy: nil), redirect-disabled
+// enforcement (ErrUseLastResponse), bounded body reads, and dual-hash chain-of-custody into one call.
+func ExecuteScopedReadOnlyRequest(
+	scope map[string]any,
+	method string,
+	rawURL string,
+	timeout time.Duration,
+	maxBytes int64,
+	nowRFC3339 string,
+	extraHeaders map[string]string,
+) (*ScopedHTTPResponse, bool) {
+	desc, ok := ScopeAllowsAndResolveRequest(scope, method, rawURL, nowRFC3339)
+	if !ok || desc == nil || len(desc.PinnedIPs) == 0 {
+		return nil, false
+	}
+
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	if maxBytes <= 0 {
+		maxBytes = 65536
+	}
+
+	pinnedIP := desc.PinnedIPs[0]
+	pinnedAddr := net.JoinHostPort(pinnedIP, strconv.Itoa(desc.Port))
+	dialer := &net.Dialer{Timeout: timeout}
+
+	transport := &http.Transport{
+		Proxy: nil, // Immune to ambient HTTP_PROXY / HTTPS_PROXY env vars
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, "tcp", pinnedAddr)
+		},
+		TLSClientConfig: &tls.Config{
+			ServerName: desc.Host,
+			MinVersion: tls.VersionTLS12,
+		},
+		DisableKeepAlives: true,
+	}
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   timeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	req, err := http.NewRequest(desc.Method, desc.URL, nil)
+	if err != nil {
+		return nil, false
+	}
+	req.Header.Set("User-Agent", "RikkaGuard/"+PolicyVersion)
+	req.Header.Set("Connection", "close")
+	for hk, hv := range extraHeaders {
+		if strings.ToLower(hk) != "host" {
+			req.Header.Set(hk, hv)
+		}
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer resp.Body.Close()
+
+	rawBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+	if err != nil {
+		return nil, false
+	}
+
+	respHeaders := make(map[string]string, len(resp.Header))
+	for k, vals := range resp.Header {
+		respHeaders[strings.ToLower(k)] = strings.Join(vals, ", ")
+	}
+
+	rawBody := string(rawBytes)
+	redactedBody := RedactSecrets(rawBody)
+	rawSum := sha256.Sum256(rawBytes)
+	redactedSum := sha256.Sum256([]byte(redactedBody))
+
+	return &ScopedHTTPResponse{
+		URL:              desc.URL,
+		Method:           desc.Method,
+		Host:             desc.Host,
+		Port:             desc.Port,
+		PinnedIP:         pinnedIP,
+		FollowedRedirect: false,
+		StatusCode:       resp.StatusCode,
+		Headers:          respHeaders,
+		Body:             rawBody,
+		RedactedBody:     redactedBody,
+		RawSHA256:        hex.EncodeToString(rawSum[:]),
+		RedactedSHA256:   hex.EncodeToString(redactedSum[:]),
+	}, true
+}
+
+// CanaryResponse models a collected HTTP probe response for Soft-200 baseline matching.
+type CanaryResponse struct {
+	StatusCode int               `json:"status_code"`
+	Headers    map[string]string `json:"headers"`
+	Body       string            `json:"body"`
+}
+
+// Soft404Baseline holds normalized hashes, lengths, and HTML titles of nonexistent canary paths.
+type Soft404Baseline struct {
+	RawHashes       []string `json:"raw_hashes"`
+	NormHashes      []string `json:"norm_hashes"`
+	Lengths         []int    `json:"lengths"`
+	Titles          []string `json:"titles"`
+	CanariesHTTP200 int      `json:"canaries_http_200"`
+}
+
+// NormalizeBodyForCanary strips dynamic hex, UUID, and timestamp tokens for Soft-200 comparison.
+func NormalizeBodyForCanary(body string) string {
+	s := canaryHexRe.ReplaceAllString(body, "<HEX>")
+	s = canaryUUIDRe.ReplaceAllString(s, "<UUID>")
+	s = canaryTSRe.ReplaceAllString(s, "<TS>")
+	return strings.TrimSpace(wsCollapseRe.ReplaceAllString(s, " "))
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// BuildSoft404Baseline constructs a Dual-Canary Soft-200 fingerprint baseline.
+func BuildSoft404Baseline(canaries []CanaryResponse, rootHTML string) Soft404Baseline {
+	rawSet := make(map[string]bool)
+	normSet := make(map[string]bool)
+	titleSet := make(map[string]bool)
+	lengths := make([]int, 0)
+	canaries200 := 0
+
+	register := func(sample string, isCanary bool) {
+		if sample == "" {
+			return
+		}
+		rawSet[sha256Hex(sample)] = true
+		normSet[sha256Hex(NormalizeBodyForCanary(sample))] = true
+		if isCanary {
+			lengths = append(lengths, len(sample))
+			if m := htmlTitleRe.FindStringSubmatch(sample); len(m) > 1 {
+				t := strings.ToLower(strings.TrimSpace(wsCollapseRe.ReplaceAllString(m[1], " ")))
+				if t != "" {
+					titleSet[t] = true
+				}
+			}
+		}
+	}
+
+	if rootHTML != "" {
+		register(rootHTML, false)
+	}
+	for _, c := range canaries {
+		if c.StatusCode == 200 {
+			canaries200++
+			register(c.Body, true)
+		}
+	}
+
+	sortedKeys := func(m map[string]bool) []string {
+		out := make([]string, 0, len(m))
+		for k := range m {
+			out = append(out, k)
+		}
+		sort.Strings(out)
+		return out
+	}
+
+	return Soft404Baseline{
+		RawHashes:       sortedKeys(rawSet),
+		NormHashes:      sortedKeys(normSet),
+		Lengths:         lengths,
+		Titles:          sortedKeys(titleSet),
+		CanariesHTTP200: canaries200,
+	}
+}
+
+func containsStr(slice []string, target string) bool {
+	for _, s := range slice {
+		if s == target {
+			return true
+		}
+	}
+	return false
+}
+
+// IsSoft200FalsePositive returns true if a response should be rejected as non-200 or Soft-200 catch-all.
+func IsSoft200FalsePositive(response CanaryResponse, baseline Soft404Baseline, expectNonHTML bool) bool {
+	if response.StatusCode != 200 || response.Body == "" {
+		return true
+	}
+	if containsStr(baseline.RawHashes, sha256Hex(response.Body)) {
+		return true
+	}
+	if containsStr(baseline.NormHashes, sha256Hex(NormalizeBodyForCanary(response.Body))) {
+		return true
+	}
+
+	contentType := ""
+	for k, v := range response.Headers {
+		if strings.ToLower(k) == "content-type" {
+			contentType = strings.ToLower(v)
+			break
+		}
+	}
+	startsHTML := htmlShellRe.MatchString(response.Body)
+	if expectNonHTML && startsHTML {
+		return true
+	}
+
+	if baseline.CanariesHTTP200 > 0 && (startsHTML || strings.Contains(contentType, "text/html")) {
+		for _, cLen := range baseline.Lengths {
+			if cLen <= 0 {
+				continue
+			}
+			tol := int(math.Round(float64(cLen) * 0.05))
+			if tol < 64 {
+				tol = 64
+			}
+			diff := len(response.Body) - cLen
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff <= tol {
+				return true
+			}
+		}
+		if m := htmlTitleRe.FindStringSubmatch(response.Body); len(m) > 1 {
+			t := strings.ToLower(strings.TrimSpace(wsCollapseRe.ReplaceAllString(m[1], " ")))
+			if t != "" && containsStr(baseline.Titles, t) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// ExportSarif builds an OASIS SARIF v2.1.0 report document from canonical Rikka findings.
+func ExportSarif(findings []map[string]any, toolName, toolVersion, targetURI string) map[string]any {
+	if toolName == "" {
+		toolName = "Rikka"
+	}
+	if toolVersion == "" {
+		toolVersion = PolicyVersion
+	}
+	if targetURI == "" {
+		targetURI = "https://target.example"
+	}
+
+	levelMap := map[string]string{
+		"critical":      "error",
+		"high":          "error",
+		"medium":        "warning",
+		"low":           "note",
+		"informational": "note",
+	}
+
+	rulesOrder := make([]string, 0)
+	rulesMap := make(map[string]map[string]any)
+	results := make([]map[string]any, 0, len(findings))
+
+	strOr := func(m map[string]any, key, fallback string) string {
+		if v, ok := m[key].(string); ok && v != "" {
+			return v
+		}
+		return fallback
+	}
+	truncStr := func(s string, max int) string {
+		r := []rune(s)
+		if len(r) > max {
+			return string(r[:max])
+		}
+		return s
+	}
+
+	for i, f := range findings {
+		idx := i + 1
+		sev := strOr(f, "severity", "Informational")
+		ruleID := strOr(f, "control_id", strOr(f, "cwe_id", strOr(f, "finding_id", fmt.Sprintf("RIKKA-FINDING-%d", idx))))
+		title := strOr(f, "title", ruleID)
+		remediation := strOr(f, "remediation", "Apply vendor/OWASP hardening guidance.")
+
+		tags := []string{"security", "non-destructive"}
+		if cwe, ok := f["cwe_id"].(string); ok && cwe != "" {
+			tags = append(tags, cwe)
+		}
+		if ctrl, ok := f["control_id"].(string); ok && ctrl != "" {
+			tags = append(tags, ctrl)
+		}
+
+		cvssVal, hasCvss := f["cvss_v31_score"].(float64)
+		if !hasCvss {
+			if ci, ok := f["cvss_v31_score"].(int); ok {
+				cvssVal = float64(ci)
+				hasCvss = true
+			}
+		}
+
+		if _, exists := rulesMap[ruleID]; !exists {
+			ruleProps := map[string]any{"tags": tags}
+			if hasCvss {
+				ruleProps["security-severity"] = fmt.Sprintf("%.1f", cvssVal)
+			}
+			rName := sarifRuleName.ReplaceAllString(ruleID, "")
+			if rName == "" {
+				rName = fmt.Sprintf("Rule%d", idx)
+			}
+			rulesOrder = append(rulesOrder, ruleID)
+			rulesMap[ruleID] = map[string]any{
+				"id":               ruleID,
+				"name":             rName,
+				"shortDescription": map[string]any{"text": truncStr(title, 240)},
+				"help":             map[string]any{"text": truncStr(remediation, 2000)},
+				"properties":       ruleProps,
+			}
+		}
+
+		var locations []map[string]any
+		if wb, ok := f["whitebox_witness"].(map[string]any); ok {
+			if fp, okFP := wb["file_path"].(string); okFP && fp != "" {
+				startLine := 1
+				if ls, okLS := wb["line_start"].(float64); okLS && int(ls) > 1 {
+					startLine = int(ls)
+				} else if lsI, okLSI := wb["line_start"].(int); okLSI && lsI > 1 {
+					startLine = lsI
+				}
+				region := map[string]any{"startLine": startLine}
+				if le, okLE := wb["line_end"].(float64); okLE && int(le) >= startLine {
+					region["endLine"] = int(le)
+				} else if leI, okLEI := wb["line_end"].(int); okLEI && leI >= startLine {
+					region["endLine"] = leI
+				}
+				locations = []map[string]any{
+					{
+						"physicalLocation": map[string]any{
+							"artifactLocation": map[string]any{"uri": fp},
+							"region":           region,
+						},
+					},
+				}
+			}
+		}
+		if len(locations) == 0 {
+			locations = []map[string]any{
+				{
+					"physicalLocation": map[string]any{
+						"artifactLocation": map[string]any{"uri": targetURI},
+					},
+				},
+			}
+		}
+
+		resProps := map[string]any{
+			"finding_id":     strOr(f, "finding_id", fmt.Sprintf("F-%03d", idx)),
+			"severity":       sev,
+			"evidence_state": strOr(f, "evidence_state", "observed"),
+			"confidence":     strOr(f, "confidence", "Medium"),
+		}
+		if hasCvss {
+			resProps["cvss_v31_score"] = math.Round(cvssVal*10.0) / 10.0
+		}
+		if wb, ok := f["whitebox_witness"].(map[string]any); ok {
+			resProps["guard_status"] = strOr(wb, "guard_status", "absent")
+			resProps["commit_sha"] = strOr(wb, "commit_sha", "")
+		}
+
+		lvl := levelMap[strings.ToLower(sev)]
+		if lvl == "" {
+			lvl = "note"
+		}
+
+		results = append(results, map[string]any{
+			"ruleId":     ruleID,
+			"level":      lvl,
+			"message":    map[string]any{"text": truncStr(title+" — "+remediation, 1000)},
+			"locations":  locations,
+			"properties": resProps,
+		})
+	}
+
+	rulesList := make([]map[string]any, 0, len(rulesOrder))
+	for _, id := range rulesOrder {
+		rulesList = append(rulesList, rulesMap[id])
+	}
+
+	return map[string]any{
+		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+		"version": "2.1.0",
+		"runs": []map[string]any{
+			{
+				"tool": map[string]any{
+					"driver": map[string]any{
+						"name":           toolName,
+						"version":        toolVersion,
+						"informationUri": "https://github.com/ubenwisnu/rikka",
+						"rules":          rulesList,
+					},
+				},
+				"results": results,
+			},
+		},
+	}
+}

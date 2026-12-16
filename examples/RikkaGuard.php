@@ -9,7 +9,7 @@ use JsonException;
 use RuntimeException;
 
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.3.1).
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.4.0).
  *
  * Enforces deterministic host-side security boundaries:
  *  - Agent allowlists & symlink-safe canonical path containment
@@ -22,7 +22,7 @@ use RuntimeException;
  */
 final class RikkaGuard
 {
-    public const POLICY_VERSION = '1.3.1';
+    public const POLICY_VERSION = '1.4.0';
 
     /**
      * @var list<string>

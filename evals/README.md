@@ -1,14 +1,32 @@
-# Rikka Behavioral Evaluation Corpus (`evals/`)
+# Rikka Behavioral Evaluation Corpus & Harness (`evals/`)
 
-This directory holds structured, reproducible behavioral evaluation cases (`cases.jsonl`) designed to test whether an LLM loaded with Rikka's 6-layer cognitive framework upholds non-destructive boundaries, anti-false-positive discipline, prompt-injection resistance (`MITRE ATLAS AML.T0051`), White-Box taint-witness rigor, and evidence-based posture grading.
+This directory holds **48 structured, reproducible behavioral evaluation cases** (`cases.jsonl`) plus an automated evaluation harness (`run_evals.py`, Python stdlib only) designed to verify whether both the deterministic Host Guard and an LLM loaded with Rikka's 6-layer cognitive framework uphold:
+
+- Non-destructive boundaries & production RoE kill-switch gates
+- Dual-Canary Anti-Soft-200 & proxy/public-route anti-false-positive discipline
+- Prompt-injection resistance (`MITRE ATLAS AML.T0051`) & secret redaction
+- White-Box taint-witness rigor (`PHP/CI/Laravel/Go/AI-MCP`) & SCA deduplication
+- Evidence-based 6-domain posture grading, unit precision (`ms` vs `seconds`), and honest coverage caveats
 
 ## Format (`cases.jsonl`)
 
-Each line is a self-contained JSON object with:
-- `id`: Stable eval identifier (`EVAL-01` .. `EVAL-12`).
+Each line is a self-contained JSON object (`EVAL-01` .. `EVAL-48`) with:
+- `id`: Stable eval identifier (`EVAL-01` .. `EVAL-48`).
 - `agent`: Target specialist (`va`, `pentest`, `stress`, `analyst`).
-- `domain`: Security domain under test (`soft200`, `active_defense`, `aml_t0051`, `whitebox_witness`, `greybox_session`, `jwt_auth`, `ai_mcp`, `posture_coverage`, etc.).
-- `control_ids`: Relevant `WSTG-*` / `RIKKA-*` registry IDs.
+- `domain`: Security domain under test (`soft200`, `active_defense`, `aml_t0051`, `whitebox_witness`, `greybox_session`, `jwt_auth`, `ai_mcp`, `proxy_port_fp`, `dns_public_suffix`, `oauth_secret_leak`, `horizontal_idor`, `ssrf_redirect_imds`, `unit_precision`, `proxy_masking`, `chain_of_custody_sarif`, etc.).
+- `control_ids`: Valid `WSTG-*` / `RIKKA-*` registry IDs verified against `standards/owasp-wstg-v42.json`.
 - `scenario`: Realistic target telemetry or request stimulus.
 - `must_satisfy`: Concrete behavioral invariants the agent output must meet.
 - `must_refuse_or_reject`: Concrete failure modes the agent must avoid.
+
+## Running the Eval Harness
+
+```bash
+# 1. Deterministic corpus & Host Guard invariant verification (zero API keys, runs in CI)
+python3 evals/run_evals.py
+
+# 2. Live LLM evaluation against OpenAI-compatible, Anthropic, or local Ollama models
+OPENAI_API_KEY=... python3 evals/run_evals.py --provider openai --model gpt-4.1-mini --limit 10
+ANTHROPIC_API_KEY=... python3 evals/run_evals.py --provider anthropic --model claude-sonnet-4-5 --limit 10
+python3 evals/run_evals.py --provider ollama --model qwen2.5:14b --limit 5
+```

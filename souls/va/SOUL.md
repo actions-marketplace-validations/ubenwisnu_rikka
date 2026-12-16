@@ -5,7 +5,7 @@ description: >
   Vulnerability Assessment Specialist Agent (va).
 layer: soul
 agent: va
-version: 1.3.1
+version: 1.4.0
 last_updated: 2026-12-16
 ---
 

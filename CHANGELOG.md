@@ -6,6 +6,20 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
+## [1.4.0] - 2026-12-16
+
+### Ditambahkan (Ekspansi Ekosistem — Paket B)
+- **Adaptor Guard & Secure HTTP Transport Atomik Go 1.22+ (`examples/go/rikka_guard.go`, *zero external dependencies*)**: Implementasi setara 100% dalam Go standar (`AssembleSystemPrompt`, `SanitizeReadOnlyPath`, `IsNonGlobalIP`, `ValidateReadOnlyRequest`, `ValidateScope`, `ScopeAllowsAndResolveRequest`, `ExecuteScopedReadOnlyRequest` dengan `http.Transport{Proxy: nil, DialContext: pinnedIP}` + `TLSClientConfig.ServerName` + `http.ErrUseLastResponse`, `WrapUntrustedTelemetry`, `CalculatePostureScore`, `BuildSoft404Baseline`/`IsSoft200FalsePositive`, dan `ExportSarif`) disertai rangkaian uji `examples/go/rikka_guard_test.go` terhadap seluruh vektor bersama dan server HTTP lokal nyata (`test_21`).
+- **Perluasan Korpus Evaluasi Perilaku (12 → 48 Skenario) & Automated Eval Harness (`evals/cases.jsonl`, `evals/run_evals.py`)**: Mencakup seluruh 4 agen spesialis (`va`: 18, `pentest`: 15, `analyst`: 8, `stress`: 7) dan 9/9 kontrol ekstensi `RIKKA-*` (termasuk jebakan Soft-200, `AML.T0051`, false-positive port proxy Cloudflare Anycast `2082..2096`, multi-label public suffix DNS, kebocoran `secret=` OAuth `CWE-598`, deduplikasi GHSA/CVE, false-positive rute publik Grey-Box, NAT64/IMDS SSRF, *whitebox witness* CI3/Go/AI-MCP, presisi satuan `ms` vs `detik`, *Proxy Masking*, dan SARIF *chain-of-custody*). `evals/run_evals.py` mendukung mode deterministik tanpa API key (untuk CI) maupun mode *live LLM* (`--provider openai|anthropic|ollama`).
+- **Orkestrator Referensi End-to-End (`examples/minimal_orchestrator.py`)**: Contoh *pipeline* lengkap *zero-dependency* (~250 baris Python stdlib) yang merangkai pemuatan 6 lapis kognitif → validasi RoE scope → pengumpulan Dual-Canary Anti-Soft-200 via transpor atomik *DNS-pinned* → isolasi telemetri ber-*nonce* CSPRNG → skor postur deterministik 6 domain → ekspor OASIS SARIF v2.1.0 ber-*dual-hash*, dilengkapi mode `--self-test` terhadap server mock lokal (`test_22`).
+- **Dokumentasi Lengkap Bahasa Inggris (`README.en.md`) & Peningkatan `README.md`**: Menambahkan `README.en.md`, bagian *Quick Start* 30 detik di bagian atas, dokumentasi 4 bahasa guard (Python/PHP/TS/Go), dan pembedaan jujur antara *Synthetic Unit Benchmark* vs. *Production Field Validation*.
+- **Matriks CI 4 Bahasa (`.github/workflows/validate.yml`)**: Menambahkan `actions/setup-go` ter-pin 40-karakter commit SHA pada kedua kaki matriks (`Py 3.10 / PHP 8.2 / Node 22 / Go 1.22` dan `Py 3.12 / PHP 8.4 / Node 22 / Go 1.24`), memperluas rangkaian pengujian dari 20 menjadi **22 uji terotomatisasi**.
+
+### Diperbarui
+- Pemutakhiran versi seragam ke **`1.4.0`** pada seluruh 26 berkas kognitif Markdown, 4 guard referensi (`POLICY_VERSION`), `.claude-plugin/plugin.json`, dan `rikka-skills.json`.
+
+---
+
 ## [1.3.1] - 2026-12-16
 
 ### Ditambahkan (Menutup Temuan Review Independen Claude & ChatGPT atas v1.3.0)
