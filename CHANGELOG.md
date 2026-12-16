@@ -6,6 +6,24 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
+## [1.3.1] - 2026-12-16
+
+### Ditambahkan (Menutup Temuan Review Independen Claude & ChatGPT atas v1.3.0)
+- **Secure HTTP Transport Adapter Atomik (`RK-N01`) & Uji Integrasi Jaringan Lokal (`RK-N02`, `test_20`)**: Menambahkan `execute_scoped_readonly_request()` / `executeScopedReadOnlyRequest()` setara di PHP (cURL `CURLOPT_RESOLVE`), Python (`http.client` *pinned socket* + TLS `server_hostname`), dan TypeScript (`node:http`/`https` *custom pinned lookup* + TLS SNI) yang mengikat *scope gate*, pra-resolusi DNS, koneksi langsung ke `pinned_ips[0]`, imunitas `HTTP_PROXY`/`HTTPS_PROXY`, `follow_redirects: false`, batas ukuran bacaan, dan *dual-hash chain-of-custody* (`raw_sha256` & `redacted_sha256`) dalam satu panggilan *fail-closed*. Diuji secara nyata terhadap server HTTP lokal pada `test_20`.
+- **Dual-Hash Chain-of-Custody pada Skema Provenance**: Menambahkan properti opsional `raw_sha256`, `redacted_sha256`, dan `redaction_method` pada `$defs.evidenceProvenance` di `schemas/finding.schema.json` dan `schemas/challenge.schema.json`.
+- **Matriks Kompatibilitas CI Multi-Versi**: Memperluas `.github/workflows/validate.yml` menjadi matriks `Python 3.10 + PHP 8.2 + Node 22` dan `Python 3.12 + PHP 8.4 + Node 22` (seluruh aksi tetap ter-pin 40-karakter commit SHA).
+- **Penguatan Otak 6-Lapis (Anti-Halusinasi, Multi-Target & White-Box SAST)**: Memperkaya `rules/analyst/RULES.md` dan `skills/{analyst,va,pentest}/SKILL.md` dengan disiplin satuan numerik (`ms` vs `detik`), larangan penggabungan CVSS lintas temuan, atribusi kepemilikan aplikasi & komparasi lintas arsitektur, higiene port Cloudflare Anycast (`2082..2096`), multi-label public suffix DNS, pengecualian rute utilitas publik pada Grey-Box forced browsing, dan SAST poliglot berprioritas dua-tahap.
+
+### Diperbaiki
+- **DNS Pinning pada Gerbang Scope**: Menambahkan opsi `resolve_dns` pada `scopeAllowsRequest()` dan fungsi eksplisit `scopeAllowsAndResolveRequest()` di 3 bahasa agar `pinned_ips` selalu terisi saat resolusi aktif.
+- **Konsistensi Karakter `~` pada Path Guard & Benchmark**: Mengizinkan karakter `~` pada regex *clean path* (`^/[a-zA-Z0-9._\-~/]+$`) di Python, PHP, dan TypeScript sehingga `/config.php~` dan `/koneksi.php~` selaras antara `SKILL.md`, `evals`, dan guard; `benchmarks/run_benchmarks.py` kini wajib melewatkan seluruh probe ke `sanitize_readonly_path()`.
+- **Penyempurnaan Redaksi Key Terjangkar**: Mengganti pola *substring* longgar `_SENSITIVE_KEY_RE` di 3 bahasa menjadi pola terjangkar khusus nilai string, sehingga metadata audit aman (`cookie_flags`, `session_id_rotated`, `csrf_token_present`, `max_tokens`) tidak lagi terhapus sementara kredensial nyata (`password`, `api_key`, `Cookie`, `Set-Cookie`, `client_secret`, `dsn`) tetap 100% diredaksi.
+- **Paritas NAT64 RFC 6052 (`64:ff9b::/96`)**: Menambahkan `64:ff9b::/96` ke `standards/non-global-ip-ranges.json`, `rikka_guard.py`, dan vektor uji `REQ-BLOCK-NAT64-IMDS` (`standards/ip-request-test-vectors.json`).
+- **Presisi Byte-Cap `wrapUntrustedTelemetry`**: Beralih ke JSON *compact* dan penyusutan iteratif `preview` di 3 bahasa sehingga keluaran pasca-*escaping* dijamin `<= max_payload_bytes` secara ketat.
+- **Kejujuran Ukuran Prompt & Uji Paritas Eksplisit**: Memperbarui tabel ukuran prompt aktual di `README.md`, menyesuaikan ambang `test_04` ke `42000` karakter, dan mengganti pemeriksaan diam-diam pada `test_14/15/17/18` menjadi `skipTest()` eksplisit bila runtime PHP/Node absen.
+
+---
+
 ## [1.3.0] - 2026-12-15
 
 ### Ditambahkan

@@ -5,8 +5,8 @@ description: >
   regulatory mapping, and self-audit workflow for the Executive Analyst Agent (analyst).
 layer: workflow
 agent: analyst
-version: 1.3.0
-last_updated: 2026-12-15
+version: 1.3.1
+last_updated: 2026-12-16
 ---
 
 # WORKFLOW — Executive Governance & Cross-Pillar Analyst (`analyst`)

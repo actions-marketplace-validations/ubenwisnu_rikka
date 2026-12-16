@@ -23,6 +23,9 @@
         "tool": { "type": "string", "minLength": 1, "maxLength": 64 },
         "tool_version": { "type": "string", "minLength": 1, "maxLength": 32 },
         "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "raw_sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "redacted_sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "redaction_method": { "type": "string", "minLength": 1, "maxLength": 64 },
         "redacted": { "type": "boolean" },
         "scope_id": { "type": "string", "minLength": 1, "maxLength": 64 },
         "summary": { "type": "string", "minLength": 3, "maxLength": 300 }

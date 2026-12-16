@@ -7,10 +7,10 @@ description: >
   Governance Synthesis.
 layer: orchestrator
 agent: all
-version: 1.3.0
+version: 1.3.1
 license: MIT
 author: Uben Wisnu
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 # Rikka — Security Audit Testing (6-Layer Cognitive Framework)

@@ -5,8 +5,8 @@ description: >
   structure, and strict 5-key JSON formatting for the Executive Analyst Agent (analyst).
 layer: style
 agent: analyst
-version: 1.3.0
-last_updated: 2026-12-15
+version: 1.3.1
+last_updated: 2026-12-16
 ---
 
 # STYLE — Executive Governance & Cross-Pillar Analyst (`analyst`)

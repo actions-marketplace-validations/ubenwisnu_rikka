@@ -14,14 +14,14 @@
   <a href="examples/case-study-walkthrough.md">Studi Kasus</a> &nbsp;·&nbsp;
   <a href="MINDMAP.md">Mindmap</a> &nbsp;·&nbsp;
   <a href="rikka-skills.json">Manifest</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v1.3.0</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">v1.3.1</a> &nbsp;·&nbsp;
   <a href="#english-summary">English</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml"><img src="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml/badge.svg" alt="Validasi CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisensi-MIT-228AD6.svg?style=flat-square" alt="Lisensi MIT"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/rilis-v1.3.0-EC1B7C.svg?style=flat-square" alt="Rilis v1.3.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/rilis-v1.3.1-EC1B7C.svg?style=flat-square" alt="Rilis v1.3.1"></a>
   <a href="#arsitektur-otak-6-lapis--anggaran-token"><img src="https://img.shields.io/badge/otak_kognitif-6_lapis-7B2CBF.svg?style=flat-square" alt="Otak Kognitif 6 Lapis"></a>
   <a href="#empat-agen-spesialis"><img src="https://img.shields.io/badge/spesialis-4_agen-228AD6.svg?style=flat-square" alt="4 Agen Spesialis"></a>
   <a href="memorys/attack-taxonomy/MEMORY.md"><img src="https://img.shields.io/badge/taksonomi-32_kelas_serangan-EC1B7C.svg?style=flat-square" alt="Taksonomi 32 Kelas Serangan"></a>
@@ -44,13 +44,13 @@ Berkas kognitif Rikka dapat dipasang sebagai *skill* di **Claude Code, Google An
 
 | Aspek | Cakupan |
 | --- | --- |
-| **Struktur Kognitif** | **6 lapis terpisah** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`), total **26 berkas Markdown** (`~6,0K–7,3K token` per agen, `< 5,8%` jendela 128K, 100% *prompt-cacheable*). |
+| **Struktur Kognitif** | **6 lapis terpisah** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`), total **26 berkas Markdown** (`~6,3K–8,6K token` per agen, `< 6,8%` jendela 128K, 100% *prompt-cacheable*). |
 | **4 Agen Spesialis** | `stress` (Grafana k6, Hukum Little, *kill-switch* `abortOnFail`), `va` (CVSS v3.1/v4.0, EPSS, CISA KEV, NVD v2.0, OSV.dev, RPKI, TLS pasca-kuantum), `pentest` (OWASP WSTG v4.2 baca-saja), dan `analyst` (sintesis risiko direksi & auditor). |
 | **Standar & 7 JSON Schema** | `standards/{owasp-wstg-v42,mutating-tokens,posture-scoring,ip-request-test-vectors,posture-test-vectors}.json` dan `schemas/{scope,assess,challenge,finding,posture,stress-report,analyst-report}.schema.json`. |
 | **Provenance Bukti Ketat** | Status `confirmed` (`challenge.schema.json`) dan `verified` (`finding.schema.json`) **menolak teks bebas** dan mewajibkan objek `evidenceProvenance` terstruktur ber-`sha256`. |
-| **Guard & Kalkulator 3 Bahasa** | `examples/{RikkaGuard.php,rikka_guard.py,rikkaGuard.ts}` menegakkan metode `GET`/`HEAD`/`OPTIONS`, *port allowlist* (`[80, 443]`), blokir IP non-global berbasis registri IANA (`standards/non-global-ip-ranges.json`; termasuk IPv4-mapped IPv6 `::ffff:...`, CGNAT, oktal/desimal/hex), pra-resolusi DNS `A`/`AAAA` (`pinned_ips`), `follow_redirects: false`, pemangkasan JSON yang selalu valid & aman UTF-8, *session nonce* telemetri, serta `calculatePostureScore()` berbasis bukti (domain tanpa bukti = `unassessed`) dan gerbang `scopeAllowsRequest()`. Catatan: DNS *pinning* hanya mengembalikan `pinned_ips` — klien HTTP host wajib memakainya. |
+| **Guard, Transport & Kalkulator 3 Bahasa** | `examples/{RikkaGuard.php,rikka_guard.py,rikkaGuard.ts}` menegakkan metode `GET`/`HEAD`/`OPTIONS`, *port allowlist* (`[80, 443]`), blokir IP non-global IANA termasuk **NAT64 `64:ff9b::/96`**, IPv4-mapped IPv6 `::ffff:...`, CGNAT, oktal/desimal/hex, *path guard* inklusif `~` (`/config.php~`), redaksi *key* terjangkar (tidak menghapus `cookie_flags`/`session_id_rotated`), pemangkasan JSON terukur ketat `<= max_payload_bytes`, *session nonce* telemetri, `calculatePostureScore()` berbasis bukti, `scopeAllowsAndResolveRequest()`, serta **Secure HTTP Transport Adapter atomik (`executeScopedReadOnlyRequest`)** dengan *pinned-IP dialing*, TLS SNI, imunitas `HTTP_PROXY`, `follow_redirects: false`, dan *dual-hash chain-of-custody* (`raw_sha256` & `redacted_sha256`). |
 | **Studi Kasus & Fixture Nyata** | [`examples/case-study-walkthrough.md`](examples/case-study-walkthrough.md) terhubung ke [`examples/fixtures/app.js.map.sample`](examples/fixtures/app.js.map.sample) dengan hash SHA-256 yang diverifikasi otomatis di CI. |
-| **CI Terkunci SHA & Installer Aman** | GitHub Actions (`permissions: contents: read`, *pinned commit SHAs*, `jsonschema` Draft 2020-12, PHP 8.4, Node 22, Python 3.12) dan `scripts/sync-to-project.sh` dengan pemeriksaan *symlink* seluruh rantai *ancestor*. |
+| **CI Matriks Terkunci SHA & Installer Aman** | GitHub Actions (`permissions: contents: read`, *pinned commit SHAs*, matriks Python `3.10`/`3.12`, PHP `8.2`/`8.4`, Node `22`, `jsonschema` Draft 2020-12, 20 rangkaian uji termasuk *network integration test* lokal) dan `scripts/sync-to-project.sh` dengan pemeriksaan *symlink* seluruh rantai *ancestor*. |
 
 ---
 
@@ -92,10 +92,10 @@ Setiap berkas lapis dirancang padat agar seluruh 6 lapis + taksonomi 32 serangan
 
 | Agen Spesialis | Ukuran Rakitan Penuh (6 Lapis + Taksonomi) | Perkiraan Token | Porsi dari Konteks 128K |
 | --- | :---: | :---: | :---: |
-| **`analyst`** | `~23,0 KB` (~2.760 kata) | `~6.050 token` | `4,7%` |
-| **`pentest`** | `~24,3 KB` (~2.910 kata) | `~6.400 token` | `5,0%` |
-| **`stress`** | `~25,6 KB` (~3.180 kata) | `~6.750 token` | `5,3%` |
-| **`va`** | `~27,8 KB` (~3.340 kata) | `~7.320 token` | `5,7%` |
+| **`analyst`** | `~24,7 KB` (~3.040 kata) | `~6.300 token` | `4,9%` |
+| **`stress`** | `~25,1 KB` (~3.170 kata) | `~6.400 token` | `5,0%` |
+| **`pentest`** | `~28,9 KB` (~3.500 kata) | `~7.350 token` | `5,7%` |
+| **`va`** | `~33,7 KB` (~4.090 kata) | `~8.600 token` | `6,7%` |
 
 > **Disklaimer Persona Kompetensi:** Penyebutan akronim standar/sertifikasi keamanan di dalam berkas `SOUL.md` (`CISA`, `OSCP`, `CISSP`, `CRISC`, `GWAPT`, `CRTO`) semata-mata mendefinisikan tolok ukur domain kompetensi untuk *role-framing* persona AI, **bukan** klaim kepemilikan sertifikasi pribadi oleh penulis repositori.
 
@@ -252,9 +252,9 @@ rikka/
 │   └── case-study-walkthrough.md                # Studi kasus 6 tahap tervalidasi skema & hash
 ├── {souls,rules,skills,styles,workflows,memorys}/
 ├── evals/cases.jsonl                            # 12 skenario evaluasi perilaku agen (Soft-200, AML.T0051, White-Box, AI/MCP)
-├── benchmarks/run_benchmarks.py                 # Benchmark sintetis terukur (Hardened vs. Vulnerable vs. Soft-200 Trap)
+├── benchmarks/run_benchmarks.py                 # Benchmark regresi deterministik guard 3 profil (bukan eval LLM lapangan)
 ├── scripts/{sync-to-project.sh,validate.sh}
-├── tests/run-tests.py                           # 19 rangkaian uji regresi, vektor 3 bahasa, SARIF, evals & benchmark
+├── tests/run-tests.py                           # 20 rangkaian uji regresi, vektor 3 bahasa, SARIF, evals, benchmark & network integration test
 └── CHANGELOG.md · CONTRIBUTING.md · SECURITY.md · LICENSE
 ```
 
@@ -276,7 +276,8 @@ rikka/
 - [x] **v1.2.2** — Skor postur berbasis bukti (`unassessed`/`coverage`/`HC-INSUFFICIENT-COVERAGE`), *hard-cap* diturunkan dari temuan terverifikasi, redaksi objek bersarang PHP, batas segmen path, registri IP kanonik, `validateScope()`/`scopeAllowsRequest()`, dan installer `mktemp`.
 - [x] **v1.2.3** — Kedalaman Grey-Box terautentikasi (`WSTG-SESS-03` rotasi sesi, `WSTG-ATHN-06` `Cache-Control: no-store`, *Differential AuthZ* & anti-logout crawl), **Dual-Canary Anti-Soft-200** + regex signature ketat, perluasan checklist defensif **API (`RIKKA-API-01`)**, **Auth/SSO (`RIKKA-AUTH-01`)**, & **Supply-Chain/SBOM (`RIKKA-SUP-01`)**, `MINDMAP.md`, `rikka-skills.json`, serta 16 uji regresi CI.
 - [x] **v1.3.0** — Skema **White-Box Taint Witness (`whitebox_witness`)** & `kill_reason`, kontrol defensif **AI/LLM & MCP (`RIKKA-AI-01`)**, fungsi **Dual-Canary Anti-Soft-200** + eksportir **OASIS SARIF v2.1.0** setara di PHP/Python/TS, korpus **`evals/cases.jsonl`** (12 skenario perilaku), serta **benchmark sintetis terukur** (*Hardened vs. Vulnerable vs. Soft-200 Trap*, 19 uji CI).
-- [ ] **v1.4.0** — Adaptor guard Go/Rust dan paket agen Blue-Team / Incident Triage (DFIR/TTIS) opsional.
+- [x] **v1.3.1** — **Secure HTTP Transport Adapter atomik (`executeScopedReadOnlyRequest`)** lintas 3 bahasa + **uji integrasi jaringan lokal nyata (`test_20`)** (anti-DNS-rebinding, anti-redirect ke IMDS, imunitas `HTTP_PROXY`, *dual-hash chain-of-custody* `raw_sha256`/`redacted_sha256`), perbaikan `scopeAllowsAndResolveRequest()`, dukungan karakter `~` (`/config.php~`, `/koneksi.php~`) pada path guard, penyempurnaan redaksi key terjangkar (mempertahankan `cookie_flags`/`session_id_rotated`), blokir **NAT64 `64:ff9b::/96`**, presisi byte-cap ketat `wrapUntrustedTelemetry`, pemutakhiran ukuran prompt jujur, dan **matriks kompatibilitas CI** (Python `3.10`/`3.12`, PHP `8.2`/`8.4`, Node `22`).
+- [ ] **v1.4.0** — Adaptor guard Go/Rust, perluasan korpus `evals/cases.jsonl` (30–50 skenario) + *LLM eval harness*, contoh orkestrator *end-to-end* ringan, `README.en.md`, dan paket agen Blue-Team / Incident Triage (DFIR/TTIS) opsional.
 
 *(Catatan cakupan arsitektur: Rikka tetap dijaga ringan dan bebas ketergantungan sebagai kerangka pengetahuan kognitif + skema kontrak + pustaka host guard, tidak dikembangkan menjadi aplikasi web/dashboard monolitik.)*
 
@@ -284,7 +285,7 @@ rikka/
 
 ## English Summary
 
-**Rikka** (*六花*, six-petal crystal) `v1.3.0` is an open-source (MIT) **evidence-gated 6-layer cognitive knowledge framework** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`, `~6.0K–7.3K tokens` per specialist) for **four non-destructive AI security assessment agents** (`stress`, `va`, `pentest`, `analyst`), backed by:
+**Rikka** (*六花*, six-petal crystal) `v1.3.1` is an open-source (MIT) **evidence-gated 6-layer cognitive knowledge framework** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`, `~6.3K–8.6K tokens` per specialist) for **four non-destructive AI security assessment agents** (`stress`, `va`, `pentest`, `analyst`), backed by:
 
 - **7 JSON Schema Draft 2020-12 Contracts** (`schemas/`, including `scope.schema.json` and mandatory SHA-256 `evidenceProvenance` objects on `confirmed`/`verified` findings, with optional `CVSS v4.0` & `FIRST EPSS` fields).
 - **3-Language Deterministic Host Guards & Posture Calculators** (`examples/RikkaGuard.php`, `rikka_guard.py`, `rikkaGuard.ts`) verified against shared cross-language test vectors (`standards/ip-request-test-vectors.json`, `standards/posture-test-vectors.json`) for registry-driven (IANA special-purpose) non-global IP/IPv4-mapped-IPv6/obfuscated-IP blocking, port allowlists, DNS `A`/`AAAA` pinning, `follow_redirects: false`, UTF-8-safe valid-JSON payload truncation, per-session delimiter nonces, and deterministic 6-domain scoring.

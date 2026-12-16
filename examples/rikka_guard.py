@@ -1,19 +1,21 @@
-"""Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.3.0)."""
+"""Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.3.1)."""
 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import ipaddress
 import json
 import re
 import socket
+import ssl
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 from urllib.parse import unquote, urlsplit
 
-POLICY_VERSION: str = "1.3.0"
+POLICY_VERSION: str = "1.3.1"
 
 ALLOWED_AGENTS: tuple[str, ...] = ("stress", "va", "pentest", "analyst")
 ALLOWED_METHODS: tuple[str, ...] = ("GET", "HEAD", "OPTIONS")
@@ -54,10 +56,10 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _SMUGGLING_RE = re.compile(
     r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\U000e0000-\U000e007f]"
 )
-_CLEAN_PATH_RE = re.compile(r"^/[a-zA-Z0-9._\-/]+$")
+_CLEAN_PATH_RE = re.compile(r"^/[a-zA-Z0-9._\-~/]+$")
 _CANONICAL_IPV4_RE = re.compile(r"^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$")
 _SENSITIVE_KEY_RE = re.compile(
-    r"(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|authorization|proxy-authorization|cookie|set-cookie|session(?:[_-]?id)?|dsn|connection[_-]?string|credentials?)",
+    r"^(?:.*[_-])?(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|bearer[_-]?token|id[_-]?token|csrf[_-]?token|xsrf[_-]?token|session[_-]?id|authorization|proxy-authorization|set-cookie|dsn|connection[_-]?string|credentials?)$|^(?:token|cookie|session)$",
     re.IGNORECASE,
 )
 
@@ -259,7 +261,7 @@ _NON_GLOBAL_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] 
         "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
         "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15",
         "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "255.255.255.255/32",
-        "::/128", "::1/128", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32", "2002::/16",
+        "::/128", "::1/128", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/23", "2001:db8::/32", "2002::/16",
         "3fff::/20", "5f00::/16", "fc00::/7", "fe80::/10", "fec0::/10", "ff00::/8",
     )
 )
@@ -425,7 +427,7 @@ def sanitize_structure(
             if idx >= max_object_keys:
                 out["_truncated_keys"] = True
                 break
-            if isinstance(k, str) and _SENSITIVE_KEY_RE.search(k):
+            if isinstance(k, str) and isinstance(v, str) and _SENSITIVE_KEY_RE.search(k.strip()):
                 out[k] = "[REDACTED]"
             else:
                 clean_k = _sanitize_text_scalar(k, 256) if isinstance(k, str) else k
@@ -462,17 +464,30 @@ def wrap_untrusted_telemetry(
     serialized = json.dumps(sanitized, ensure_ascii=False, indent=2, allow_nan=False)
     encoded = serialized.encode("utf-8")
     if len(encoded) > max_payload_bytes:
-        budget = max(32, max_payload_bytes - 160)
-        preview = encoded[:budget].decode("utf-8", errors="ignore")
-        serialized = json.dumps(
-            {
-                "_truncated": True,
-                "original_bytes": len(encoded),
-                "max_payload_bytes": max_payload_bytes,
-                "preview": preview,
-            },
-            ensure_ascii=False,
-        )
+        compact = json.dumps(sanitized, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        compact_bytes = compact.encode("utf-8")
+        if len(compact_bytes) <= max_payload_bytes:
+            serialized = compact
+        else:
+            budget = max(16, max_payload_bytes - 140)
+            while True:
+                preview = compact_bytes[:budget].decode("utf-8", errors="ignore")
+                candidate = json.dumps(
+                    {
+                        "_truncated": True,
+                        "original_bytes": len(encoded),
+                        "max_payload_bytes": max_payload_bytes,
+                        "preview": preview,
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                cand_len = len(candidate.encode("utf-8"))
+                if cand_len <= max_payload_bytes or budget <= 0:
+                    serialized = candidate
+                    break
+                overshoot = cand_len - max_payload_bytes
+                budget = max(0, budget - max(16, overshoot))
     return f"<{tag_name}>\n{serialized}\n</{tag_name}>"
 
 
@@ -716,6 +731,7 @@ def scope_allows_request(
     method: str,
     url: str,
     now: str | datetime | None = None,
+    resolve_dns: bool = False,
 ) -> dict[str, Any] | None:
     """Fail-closed gate: returns the validated request descriptor only if scope AND request policy both allow it."""
     if validate_scope(scope, now) or scope.get("probing_mode") != "active_readonly":
@@ -733,7 +749,105 @@ def scope_allows_request(
         list(scope["authorized_hosts"]),
         allow_private_targets=bool(scope.get("allow_private_targets", False)),
         allowed_ports=list(scope["allowed_ports"]),
+        resolve_dns=resolve_dns,
     )
+
+
+def scope_allows_and_resolve_request(
+    scope: Mapping[str, Any],
+    method: str,
+    url: str,
+    now: str | datetime | None = None,
+) -> dict[str, Any] | None:
+    """Fail-closed scope gate with mandatory DNS A/AAAA resolution and non-global IP pinning."""
+    return scope_allows_request(scope, method, url, now=now, resolve_dns=True)
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """HTTPConnection that dials an exact pre-validated pinned IP (zero DNS re-resolution, zero proxy)."""
+
+    def __init__(self, pinned_ip: str, port: int, timeout: float = 5.0) -> None:
+        super().__init__(pinned_ip, port=port, timeout=timeout)
+        self._pinned_ip = pinned_ip
+
+    def connect(self) -> None:
+        self.sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPSConnection dialing an exact pinned IP while verifying TLS SNI & certificate against logical host."""
+
+    def __init__(self, pinned_ip: str, logical_host: str, port: int, timeout: float = 5.0, context: ssl.SSLContext | None = None) -> None:
+        ctx = context or ssl.create_default_context()
+        super().__init__(logical_host, port=port, timeout=timeout, context=ctx)
+        self._pinned_ip = pinned_ip
+        self._logical_host = logical_host
+
+    def connect(self) -> None:
+        raw_sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(raw_sock, server_hostname=self._logical_host)
+
+
+def execute_scoped_readonly_request(
+    scope: Mapping[str, Any],
+    method: str,
+    url: str,
+    timeout: float = 5.0,
+    max_bytes: int = 65536,
+    now: str | datetime | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> dict[str, Any] | None:
+    """Atomic fail-closed secure HTTP transport adapter (RK-N01).
+
+    Binds scope gate, DNS pre-resolution, pinned-IP socket dialing, TLS SNI/certificate verification,
+    proxy-env bypass immunity, redirect-disabled enforcement, bounded body reads, and dual-hash
+    chain-of-custody (`raw_sha256` & `redacted_sha256`) into a single unbypassable call.
+    """
+    desc = scope_allows_and_resolve_request(scope, method, url, now=now)
+    if desc is None or not desc.get("pinned_ips"):
+        return None
+
+    pinned_ip = str(desc["pinned_ips"][0])
+    logical_host = str(desc["host"])
+    port = int(desc["port"])
+    path = str(desc["path"])
+    scheme = urlsplit(str(desc["url"])).scheme.lower()
+    default_port = 443 if scheme == "https" else 80
+    host_hdr = logical_host if port == default_port else f"{logical_host}:{port}"
+
+    req_headers: dict[str, str] = {"Host": host_hdr, "User-Agent": f"RikkaGuard/{POLICY_VERSION}", "Connection": "close"}
+    for hk, hv in (headers or {}).items():
+        if str(hk).lower() != "host":
+            req_headers[str(hk)] = str(hv)
+
+    conn: http.client.HTTPConnection = (
+        _PinnedHTTPSConnection(pinned_ip, logical_host, port, timeout=timeout)
+        if scheme == "https"
+        else _PinnedHTTPConnection(pinned_ip, port, timeout=timeout)
+    )
+    try:
+        conn.request(str(desc["method"]), path, headers=req_headers)
+        resp = conn.getresponse()
+        raw_bytes = resp.read(max(1, int(max_bytes)))
+        resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+        raw_text = raw_bytes.decode("utf-8", errors="replace")
+        redacted_text = redact_secrets(raw_text)
+        return {
+            "url": desc["url"],
+            "method": desc["method"],
+            "host": logical_host,
+            "port": port,
+            "pinned_ip": pinned_ip,
+            "followed_redirect": False,
+            "status_code": int(resp.status),
+            "headers": resp_headers,
+            "body": raw_text,
+            "redacted_body": redacted_text,
+            "raw_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+            "redacted_sha256": hashlib.sha256(redacted_text.encode("utf-8")).hexdigest(),
+        }
+    finally:
+        conn.close()
 
 
 _CANARY_HEX_RE = re.compile(r"\b[0-9a-f]{24,64}\b", re.IGNORECASE)

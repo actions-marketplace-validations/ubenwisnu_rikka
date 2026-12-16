@@ -5,8 +5,8 @@ description: >
   persona for the Cross-Pillar Executive Analyst Specialist Agent (analyst).
 layer: soul
 agent: analyst
-version: 1.3.0
-last_updated: 2026-12-15
+version: 1.3.1
+last_updated: 2026-12-16
 ---
 
 # SOUL — Executive Governance & Cross-Pillar Analyst (`analyst`)

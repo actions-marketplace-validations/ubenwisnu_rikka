@@ -6,10 +6,10 @@ description: >
   OS-distro backport confidence grading, client-side supply-chain hygiene, RPKI, and Post-Quantum TLS.
 layer: skill
 agent: va
-version: 1.3.0
+version: 1.3.1
 author: Uben Wisnu
 license: MIT
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 # SKILL — Vulnerability Assessment Specialist (`va`)
@@ -37,6 +37,7 @@ Before confirming any candidate finding, challenge it with three refutation ques
 1. Does the affected path belong to the **origin application** rather than CDN/edge infrastructure (`/cdn-cgi/*`)?
 2. Does the HTTP response (`200` + verified content signature, passing **Dual-Canary Anti-Soft-200** checks against 2 random nonexistent paths + normalized SHA-256/length/title comparison + HTML-shell rejection for non-HTML artifacts, and never counting `401`/`403`/`429` access-control blocks as exposed files) prove an actual trust-boundary violation? Require strict word-bounded, format-specific markers (e.g., `<?php\b`, `\bnew\s+PDO\s*\(`, `<h1 class="p">PHP Version`, exact JSON/binary headers)—never bare substrings like `PDO`, `password`, or `"id":`.
 3. Is the `CVSS v3.1` vector and `CWE` mapping proportional to demonstrated impact without double-penalizing controls covered upstream (such as `CSP frame-ancestors` replacing `X-Frame-Options`)?
+4. **Edge/CDN & Public-Suffix Reconciliation**: Never flag Cloudflare Anycast proxy ports (`2082, 2083, 2086, 2087, 2095, 2096`) as origin cPanel/DB exposures; resolve registrable apex domains via a multi-label public suffix list (`dpdns.org`, `co.id`, `my.id`, `eu.org`, `github.io`, `pages.dev`) before `CAA`/`DMARC` checks; reconcile tool drift (suppressing `testssl.sh` `nosniff`/`CAA` false positives when verified final-200 HTTP/apex DNS checks pass); and deduplicate dependency advisories canonically by `GHSA-*`/`CVE-*` across lockfiles.
 
 ---
 
@@ -86,8 +87,9 @@ All checks below remain strictly read-only and non-destructive; never issue stat
   - Flag End-of-Life (EOL) runtimes, frameworks, and frontend libraries (`CWE-1104`), unpinned third-party CDN scripts lacking Subresource Integrity (`SRI`, `CWE-829`), exposed production `.js.map` source maps (`CWE-540`), hardcoded secrets (always redacted at collector ingress, `CWE-798`), and CI/CD workflows lacking commit-SHA action pinning or least-privilege `permissions: read`.
 - **AI / LLM & MCP Server Defensive Audit (`RIKKA-AI-01`)**:
   - Passively audit AI/LLM endpoints and Model Context Protocol (MCP) servers for unauthenticated tool exposure, untrusted data mixed into system prompts without delimiter fencing (`MITRE ATLAS AML.T0051`), overly broad write/shell tool permissions (excessive agency), unredacted secrets in LLM telemetry/prompts, and unsanitized model output rendering (XSS/SSRF).
-- **White-Box Taint Witness & SARIF v2.1.0 Provenance (`schemas/finding.schema.json`)**:
-  - When reporting White-Box source-code findings, attach a structured `whitebox_witness` object (`commit_sha`, `source`, `sink`, `dataflow_path`, `guard_status`, `file_path`, `line_start`, `snippet_hash_sha256`), and record ruled-out leads with explicit `kill_reason` & `guard_status` in `schemas/challenge.schema.json` so findings export cleanly to **OASIS SARIF v2.1.0**.
+- **White-Box Taint Witness, Polyglot SAST & SARIF v2.1.0 Provenance (`schemas/finding.schema.json`)**:
+  - When authorized read-only source access is provided (local path, shallow Git HTTPS/SSH clone, or read-only SSH/SFTP snapshot excluding `.env*`, framework `system/` cores, third-party asset bundles, and binaries, with sibling-directory typo diagnostics when a remote path is missing), execute **priority-ordered two-pass discovery** (scanning routes, controllers, models, config, and Go/backend handlers first) for polyglot static code analysis across **PHP (Native Procedural Legacy, CodeIgniter 3/4 config & Query Builder, Laravel static config / Mass Assignment / Blade `{!! !!}` / SSRF / XXE via native Zend lexer)**, **JS/TS**, **Go (`database/sql`/`GORM .Raw` SQLi, SSRF, Path Traversal, Hardcoded Secrets, TLS/Command)**, **Rust**, **Java/Kotlin**, **Dart/Flutter**, **Python**, and **Dockerfile/CI-CD IaC**, plus multi-ecosystem lockfile SCA via **Google OSV.dev** + **FIRST EPSS** + **endoflife.date**.
+  - Attach a structured `whitebox_witness` object (`commit_sha`, `source`, `sink`, `dataflow_path`, `guard_status`, `file_path`, `line_start`, `snippet_hash_sha256`), record ruled-out leads with explicit `kill_reason` & `guard_status` in `schemas/challenge.schema.json`, and surface explicit `coverage_caveats` whenever requested White-Box or Form Auth execution fails so posture scores remain honest and export cleanly to **OASIS SARIF v2.1.0**.
 
 ---
 

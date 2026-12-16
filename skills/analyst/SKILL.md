@@ -6,10 +6,10 @@ description: >
   readiness, and honest threat-taxonomy scope communication.
 layer: skill
 agent: analyst
-version: 1.3.0
+version: 1.3.1
 author: Uben Wisnu
 license: MIT
-last_updated: 2026-12-15
+last_updated: 2026-12-16
 ---
 
 # SKILL — Executive Governance & Cross-Pillar Analyst (`analyst`)
@@ -41,6 +41,8 @@ Calibrate remediation urgency to both **CVSS/WSTG severity** and the target's **
 
 - Interpret deterministic weighted 6-domain security posture scores (`0–100`, Grade `A+` to `F`, computed by `RikkaGuard::calculatePostureScore()` with `policy_version`) and any triggered **Hard-Cap** policies (`standards/posture-scoring.json`, `schemas/posture.schema.json`) transparently — including `coverage`, `unassessed_domains` and the `UNASSESSED` grade (never present a domain without `pass`/`fail` evidence as a pass, and never present an `UNASSESSED` result as a security grade) — so stakeholders clearly see why an enterprise-hardened system earns `A`/`A+` while a negligent build with exposed secrets, `.js.map` files, open database/BMC ports, or unpatched `CISA KEV` components is capped at `C`/`D`/`F`.
 - Highlight objective indicators of **vendor release negligence** (debug profilers left enabled in production, leaked client-side credentials, EOL/KEV runtimes, unpinned `@latest` scripts without SRI, writable upload directories) to support fair contractual acceptance and remediation enforcement.
+- **Anti-Proxy-Masking & Methodology Clarity**: Always distinguish **Perimeter/Reverse-Proxy Posture** (Nginx/Cloudflare TLS, DNS, proxy headers) from **Core Application Security** (auth/session/CSRF, RBAC/IDOR, rate-limiting, White-Box SAST code quality) so a reverse proxy never masks an unhardened legacy application. Explain the distinct scope of **Black-Box vs Grey-Box vs White-Box** and **VA vs PT vs Stress Testing** in plain, executive-ready language.
+- **Multi-Target Ownership & Cross-Stack Comparative Synthesis**: When a consolidated report evaluates multiple targets (especially across heterogeneous stacks such as PHP Native, CodeIgniter, Laravel, Go/Hybrid, or Node/Next.js), attribute every finding, posture score/grade, and Stress `RPS`/`p95` metric to its exact **`Nama Aplikasi (TGT-CODE)`**, compare security and capacity maturity objectively across stacks, and surface any per-target **coverage caveats** (e.g., White-Box SSH path failure, Form Auth failure, or missing pillar) so executive readers never misinterpret unexecuted scopes as clean results.
 
 ---
 

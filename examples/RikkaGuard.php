@@ -9,7 +9,7 @@ use JsonException;
 use RuntimeException;
 
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.3.0).
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.3.1).
  *
  * Enforces deterministic host-side security boundaries:
  *  - Agent allowlists & symlink-safe canonical path containment
@@ -22,7 +22,7 @@ use RuntimeException;
  */
 final class RikkaGuard
 {
-    public const POLICY_VERSION = '1.3.0';
+    public const POLICY_VERSION = '1.3.1';
 
     /**
      * @var list<string>
@@ -77,7 +77,7 @@ final class RikkaGuard
         'revoke', 'shutdown', 'signoff', 'signout', 'truncate', 'uninstall', 'unsubscribe',
     ];
 
-    private const SENSITIVE_KEY_REGEX = '/(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|authorization|proxy-authorization|cookie|set-cookie|session(?:[_-]?id)?|dsn|connection[_-]?string|credentials?)/i';
+    private const SENSITIVE_KEY_REGEX = '/^(?:.*[_-])?(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|bearer[_-]?token|id[_-]?token|csrf[_-]?token|xsrf[_-]?token|session[_-]?id|authorization|proxy-authorization|set-cookie|dsn|connection[_-]?string|credentials?)$|^(?:token|cookie|session)$/i';
 
     /**
      * Fail-closed, symlink-safe 6-layer system prompt assembler.
@@ -177,7 +177,7 @@ final class RikkaGuard
             $decoded = '/'.$decoded;
         }
 
-        if (preg_match('/^\/[a-zA-Z0-9._\-\/]+$/', $decoded) !== 1) {
+        if (preg_match('/^\/[a-zA-Z0-9._\-~\/]+$/', $decoded) !== 1) {
             return null;
         }
 
@@ -395,7 +395,7 @@ final class RikkaGuard
                     break;
                 }
                 $count++;
-                if (is_string($k) && preg_match(self::SENSITIVE_KEY_REGEX, $k) === 1) {
+                if (is_string($k) && is_string($v) && preg_match(self::SENSITIVE_KEY_REGEX, trim($k)) === 1) {
                     $out[$k] = '[REDACTED]';
                 } else {
                     $cleanKey = is_string($k) ? self::sanitizeTextScalar($k, 256) : $k;
@@ -456,14 +456,29 @@ final class RikkaGuard
         $origBytes = strlen($json);
 
         if ($origBytes > $maxPayloadBytes) {
-            $budget = max(32, $maxPayloadBytes - 160);
-            $preview = mb_strcut($json, 0, $budget, 'UTF-8');
-            $json = json_encode([
-                '_truncated' => true,
-                'original_bytes' => $origBytes,
-                'max_payload_bytes' => $maxPayloadBytes,
-                'preview' => $preview,
-            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $compactFlags = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
+            $compact = json_encode($sanitized, $compactFlags);
+            if (strlen($compact) <= $maxPayloadBytes) {
+                $json = $compact;
+            } else {
+                $budget = max(16, $maxPayloadBytes - 140);
+                while (true) {
+                    $preview = mb_strcut($compact, 0, $budget, 'UTF-8');
+                    $candidate = json_encode([
+                        '_truncated' => true,
+                        'original_bytes' => $origBytes,
+                        'max_payload_bytes' => $maxPayloadBytes,
+                        'preview' => $preview,
+                    ], $compactFlags);
+                    $candLen = strlen($candidate);
+                    if ($candLen <= $maxPayloadBytes || $budget <= 0) {
+                        $json = $candidate;
+                        break;
+                    }
+                    $overshoot = $candLen - $maxPayloadBytes;
+                    $budget = max(0, $budget - max(16, $overshoot));
+                }
+            }
         }
 
         return "<{$tagName}>\n{$json}\n</{$tagName}>";
@@ -941,7 +956,7 @@ final class RikkaGuard
      * @param  array<string, mixed>  $scope
      * @return array<string, mixed>|null
      */
-    public static function scopeAllowsRequest(array $scope, string $method, string $url, ?string $now = null): ?array
+    public static function scopeAllowsRequest(array $scope, string $method, string $url, ?string $now = null, bool $resolveDns = false): ?array
     {
         if (self::validateScope($scope, $now) !== [] || ($scope['probing_mode'] ?? null) !== 'active_readonly') {
             return null;
@@ -957,8 +972,131 @@ final class RikkaGuard
             $url,
             array_values($scope['authorized_hosts']),
             (bool) ($scope['allow_private_targets'] ?? false),
-            array_values($scope['allowed_ports'])
+            array_values($scope['allowed_ports']),
+            $resolveDns
         );
+    }
+
+    /**
+     * Fail-closed scope gate with mandatory DNS A/AAAA resolution and non-global IP pinning.
+     *
+     * @param  array<string, mixed>  $scope
+     * @return array<string, mixed>|null
+     */
+    public static function scopeAllowsAndResolveRequest(array $scope, string $method, string $url, ?string $now = null): ?array
+    {
+        return self::scopeAllowsRequest($scope, $method, $url, $now, true);
+    }
+
+    /**
+     * Atomic fail-closed secure HTTP transport adapter (RK-N01).
+     *
+     * Binds scope gate, DNS pre-resolution, CURLOPT_RESOLVE pinned-IP dialing, TLS SNI/certificate
+     * verification, proxy-env bypass immunity, redirect-disabled enforcement, bounded body reads,
+     * and dual-hash chain-of-custody (`raw_sha256` & `redacted_sha256`) into one call.
+     *
+     * @param  array<string, mixed>  $scope
+     * @param  array<string, string>  $headers
+     * @return array<string, mixed>|null
+     */
+    public static function executeScopedReadOnlyRequest(
+        array $scope,
+        string $method,
+        string $url,
+        int $timeout = 5,
+        int $maxBytes = 65536,
+        ?string $now = null,
+        array $headers = []
+    ): ?array {
+        if (! function_exists('curl_init')) {
+            return null;
+        }
+        $desc = self::scopeAllowsAndResolveRequest($scope, $method, $url, $now);
+        if ($desc === null || empty($desc['pinned_ips'])) {
+            return null;
+        }
+
+        $pinnedIp = (string) $desc['pinned_ips'][0];
+        $logicalHost = (string) $desc['host'];
+        $port = (int) $desc['port'];
+        $targetUrl = (string) $desc['url'];
+        $resolveHost = str_contains($logicalHost, ':') ? "[{$logicalHost}]" : $logicalHost;
+        $resolveIp = str_contains($pinnedIp, ':') ? "[{$pinnedIp}]" : $pinnedIp;
+
+        $ch = curl_init($targetUrl);
+        if ($ch === false) {
+            return null;
+        }
+
+        $reqHeaders = ['User-Agent: RikkaGuard/'.self::POLICY_VERSION];
+        foreach ($headers as $hk => $hv) {
+            if (strtolower((string) $hk) !== 'host') {
+                $reqHeaders[] = "{$hk}: {$hv}";
+            }
+        }
+
+        $respHeaders = [];
+        $rawBody = '';
+        $cap = max(1, $maxBytes);
+
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => (string) $desc['method'],
+            CURLOPT_NOBODY => $desc['method'] === 'HEAD',
+            CURLOPT_RETURNTRANSFER => false,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_MAXREDIRS => 0,
+            CURLOPT_PROXY => '',
+            CURLOPT_NOPROXY => '*',
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_CONNECTTIMEOUT => max(1, $timeout),
+            CURLOPT_TIMEOUT => max(1, $timeout),
+            CURLOPT_RESOLVE => ["{$resolveHost}:{$port}:{$resolveIp}"],
+            CURLOPT_HTTPHEADER => $reqHeaders,
+            CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$respHeaders): int {
+                $pos = strpos($line, ':');
+                if ($pos !== false) {
+                    $respHeaders[strtolower(trim(substr($line, 0, $pos)))] = trim(substr($line, $pos + 1));
+                }
+
+                return strlen($line);
+            },
+            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$rawBody, $cap): int {
+                $rem = $cap - strlen($rawBody);
+                if ($rem <= 0) {
+                    return 0;
+                }
+                $rawBody .= substr($chunk, 0, $rem);
+
+                return strlen($chunk);
+            },
+        ]);
+
+        curl_exec($ch);
+        $statusCode = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $errno = curl_errno($ch);
+        curl_close($ch);
+
+        if ($statusCode <= 0 && $errno !== 0 && $errno !== CURLE_WRITE_ERROR) {
+            return null;
+        }
+
+        $redactedBody = self::redactSecrets($rawBody);
+
+        return [
+            'url' => $targetUrl,
+            'method' => $desc['method'],
+            'host' => $logicalHost,
+            'port' => $port,
+            'pinned_ip' => $pinnedIp,
+            'followed_redirect' => false,
+            'status_code' => $statusCode,
+            'headers' => $respHeaders,
+            'body' => $rawBody,
+            'redacted_body' => $redactedBody,
+            'raw_sha256' => hash('sha256', $rawBody),
+            'redacted_sha256' => hash('sha256', $redactedBody),
+        ];
     }
 
     public static function normalizeBodyForCanary(string $body): string

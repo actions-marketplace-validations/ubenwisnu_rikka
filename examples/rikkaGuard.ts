@@ -1,15 +1,17 @@
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader & Posture Engine & Scope Gate for Rikka (v1.3.0) — TypeScript / Node.js.
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.3.1) — TypeScript / Node.js.
  */
 
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
 import { isIP } from "node:net";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const POLICY_VERSION = "1.3.0";
+export const POLICY_VERSION = "1.3.1";
 
 export type AgentKey = "stress" | "va" | "pentest" | "analyst";
 export type SafeHttpMethod = "GET" | "HEAD" | "OPTIONS";
@@ -50,7 +52,7 @@ export const DEFAULT_CONCATENATED_SUBSTRINGS: readonly string[] = [
 ];
 
 const SENSITIVE_KEY_RE =
-  /(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|authorization|proxy-authorization|cookie|set-cookie|session(?:[_-]?id)?|dsn|connection[_-]?string|credentials?)/i;
+  /^(?:.*[_-])?(?:pass(?:word|wd|phrase)?|pwd|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|app[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|bearer[_-]?token|id[_-]?token|csrf[_-]?token|xsrf[_-]?token|session[_-]?id|authorization|proxy-authorization|set-cookie|dsn|connection[_-]?string|credentials?)$|^(?:token|cookie|session)$/i;
 
 let cachedMutatingRules: [Set<string>, readonly string[]] | null = null;
 
@@ -164,7 +166,7 @@ export function sanitizeReadOnlyPath(
 
   if (/[%?\\#]|\/\/|:\/\//.test(decoded)) return null;
   if (!decoded.startsWith("/")) decoded = `/${decoded}`;
-  if (!/^\/[a-zA-Z0-9._\-/]+$/.test(decoded)) return null;
+  if (!/^\/[a-zA-Z0-9._\-~/]+$/.test(decoded)) return null;
 
   const [mutatingTokens, concatSubstrings] = loadMutatingRules();
 
@@ -441,7 +443,7 @@ export function sanitizeStructure(
         break;
       }
       const [k, v] = entries[i];
-      if (SENSITIVE_KEY_RE.test(k)) {
+      if (typeof v === "string" && SENSITIVE_KEY_RE.test(k.trim())) {
         out[k] = "[REDACTED]";
       } else {
         out[sanitizeTextScalar(k, 256)] = sanitizeStructure(
@@ -490,13 +492,27 @@ export function wrapUntrustedTelemetry(
   let json = JSON.stringify(sanitized, null, 2);
   const origBytes = Buffer.byteLength(json, "utf8");
   if (origBytes > maxPayloadBytes) {
-    const budget = Math.max(32, maxPayloadBytes - 160);
-    json = JSON.stringify({
-      _truncated: true,
-      original_bytes: origBytes,
-      max_payload_bytes: maxPayloadBytes,
-      preview: utf8SafeByteSlice(json, budget),
-    });
+    const compact = JSON.stringify(sanitized);
+    if (Buffer.byteLength(compact, "utf8") <= maxPayloadBytes) {
+      json = compact;
+    } else {
+      let budget = Math.max(16, maxPayloadBytes - 140);
+      while (true) {
+        const candidate = JSON.stringify({
+          _truncated: true,
+          original_bytes: origBytes,
+          max_payload_bytes: maxPayloadBytes,
+          preview: utf8SafeByteSlice(compact, budget),
+        });
+        const candLen = Buffer.byteLength(candidate, "utf8");
+        if (candLen <= maxPayloadBytes || budget <= 0) {
+          json = candidate;
+          break;
+        }
+        const overshoot = candLen - maxPayloadBytes;
+        budget = Math.max(0, budget - Math.max(16, overshoot));
+      }
+    }
   }
   return `<${tagName}>\n${json}\n</${tagName}>`;
 }
@@ -744,6 +760,155 @@ export function scopeAllowsRequest(
     Boolean(scope.allow_private_targets),
     scope.allowed_ports as number[],
   );
+}
+
+/** Fail-closed scope gate with mandatory DNS A/AAAA resolution and non-global IP pinning. */
+export async function scopeAllowsAndResolveRequest(
+  scope: ScopeManifest,
+  method: string,
+  url: string,
+  now?: string,
+): Promise<ReturnType<typeof validateReadOnlyRequest>> {
+  if (validateScope(scope, now).length > 0 || scope.probing_mode !== "active_readonly") return null;
+  let pathname = "/";
+  try {
+    pathname = new URL(url.trim()).pathname || "/";
+  } catch {
+    return null;
+  }
+  const prefixes = (scope.allowed_path_prefixes as string[] | undefined) ?? [];
+  if (prefixes.length > 0 && sanitizeReadOnlyPath(pathname, prefixes) === null) return null;
+  return validateAndResolveReadOnlyRequest(
+    method,
+    url,
+    scope.authorized_hosts as string[],
+    Boolean(scope.allow_private_targets),
+    scope.allowed_ports as number[],
+  );
+}
+
+export interface ScopedHttpResponse {
+  url: string;
+  method: SafeHttpMethod;
+  host: string;
+  port: number;
+  pinned_ip: string;
+  followed_redirect: false;
+  status_code: number;
+  headers: Record<string, string>;
+  body: string;
+  redacted_body: string;
+  raw_sha256: string;
+  redacted_sha256: string;
+}
+
+/**
+ * Atomic fail-closed secure HTTP transport adapter (RK-N01).
+ * Binds scope gate, DNS pre-resolution, pinned-IP dialing, TLS SNI verification, proxy immunity,
+ * redirect-disabled enforcement, bounded body reads, and dual-hash chain-of-custody.
+ */
+export async function executeScopedReadOnlyRequest(
+  scope: ScopeManifest,
+  method: string,
+  url: string,
+  options: { timeoutMs?: number; maxBytes?: number; now?: string; headers?: Record<string, string> } = {},
+): Promise<ScopedHttpResponse | null> {
+  const desc = await scopeAllowsAndResolveRequest(scope, method, url, options.now);
+  if (!desc || desc.pinned_ips.length === 0) return null;
+
+  const pinnedIp = desc.pinned_ips[0];
+  const family = isIP(pinnedIp) === 6 ? 6 : 4;
+  const parsed = new URL(desc.url);
+  const isHttps = parsed.protocol === "https:";
+  const defaultPort = isHttps ? 443 : 80;
+  const hostHeader = desc.port === defaultPort ? desc.host : `${desc.host}:${desc.port}`;
+  const reqHeaders: Record<string, string> = {
+    Host: hostHeader,
+    "User-Agent": `RikkaGuard/${POLICY_VERSION}`,
+    Connection: "close",
+  };
+  for (const [hk, hv] of Object.entries(options.headers ?? {})) {
+    if (hk.toLowerCase() !== "host") reqHeaders[hk] = hv;
+  }
+
+  const maxBytes = Math.max(1, options.maxBytes ?? 65536);
+  const timeoutMs = Math.max(100, options.timeoutMs ?? 5000);
+
+  return new Promise<ScopedHttpResponse | null>((resolve) => {
+    const pinnedLookup = (
+      _hostname: string,
+      opts: unknown,
+      cb: (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void,
+    ): void => {
+      const wantAll = typeof opts === "object" && opts !== null && Boolean((opts as { all?: boolean }).all);
+      if (wantAll) {
+        cb(null, [{ address: pinnedIp, family }]);
+      } else {
+        cb(null, pinnedIp, family);
+      }
+    };
+
+    const transport = isHttps ? https : http;
+    const req = transport.request(
+      {
+        protocol: parsed.protocol,
+        hostname: desc.host,
+        port: desc.port,
+        path: desc.path,
+        method: desc.method,
+        headers: reqHeaders,
+        agent: false,
+        lookup: pinnedLookup as http.RequestOptions["lookup"],
+        ...(isHttps ? { servername: desc.host, rejectUnauthorized: true } : {}),
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        const finish = (): void => {
+          const rawBuf = Buffer.concat(chunks);
+          const rawText = rawBuf.toString("utf8");
+          const redactedText = redactSecrets(rawText);
+          const respHeaders: Record<string, string> = {};
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (typeof v === "string") respHeaders[k.toLowerCase()] = v;
+            else if (Array.isArray(v)) respHeaders[k.toLowerCase()] = v.join(", ");
+          }
+          resolve({
+            url: desc.url,
+            method: desc.method,
+            host: desc.host,
+            port: desc.port,
+            pinned_ip: pinnedIp,
+            followed_redirect: false,
+            status_code: res.statusCode ?? 0,
+            headers: respHeaders,
+            body: rawText,
+            redacted_body: redactedText,
+            raw_sha256: createHash("sha256").update(rawBuf).digest("hex"),
+            redacted_sha256: createHash("sha256").update(redactedText, "utf8").digest("hex"),
+          });
+        };
+        res.on("data", (chunk: Buffer) => {
+          const rem = maxBytes - total;
+          if (rem <= 0) {
+            res.destroy();
+            return;
+          }
+          chunks.push(chunk.subarray(0, rem));
+          total += Math.min(chunk.length, rem);
+          if (total >= maxBytes) res.destroy();
+        });
+        res.on("end", finish);
+        res.on("close", finish);
+      },
+    );
+    req.setTimeout(timeoutMs, () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.on("error", () => resolve(null));
+    req.end();
+  });
 }
 
 export interface HttpSample {

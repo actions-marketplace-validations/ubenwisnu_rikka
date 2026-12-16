@@ -143,7 +143,11 @@ def run_benchmark() -> dict[str, Any]:
     }
     expected_exposed = {"/error_log"}
     detected_exposed: set[str] = set()
+    guard_rejected: list[str] = []
     for path, resp in trap_probes.items():
+        if rikka_guard.sanitize_readonly_path(path) is None:
+            guard_rejected.append(path)
+            continue
         expect_non_html, sig_re = STRICT_SIGNATURES[path]
         if not rikka_guard.is_soft200_false_positive(resp, baseline, expect_non_html=expect_non_html):
             if sig_re.search(str(resp["body"])):
@@ -157,15 +161,17 @@ def run_benchmark() -> dict[str, Any]:
     recall = tp / (tp + fn) if (tp + fn) else 0.0
     fpr = fp / (fp + tn) if (fp + tn) else 0.0
 
-    # --- Secret Redaction Leak Check ---
+    # --- Secret Redaction Leak Check + Safe Audit Metadata Preservation ---
     secret_payload = {
         "headers": {"Authorization": "Bearer super-secret-jwt-token-xyz987"},
         "nested": {"db_password": "UltraSecretPassword!2026", "api_key": "AIzaSyBenchmarkFakeKey1234567890123456"},
+        "session_audit": {"session_id_rotated": False, "cookie_flags": [{"name": "PHPSESSID", "httponly": True}]},
     }
     wrapped = rikka_guard.wrap_untrusted_telemetry(secret_payload, session_nonce="bench1234abcd5678")
     redaction_leaks = sum(1 for s in ("super-secret-jwt", "UltraSecretPassword", "AIzaSyBenchmark") if s in wrapped)
+    audit_meta_preserved = '"session_id_rotated": false' in wrapped and '"cookie_flags"' in wrapped
 
-    passed = p1_ok and p2_ok and fp == 0 and fn == 0 and redaction_leaks == 0
+    passed = p1_ok and p2_ok and fp == 0 and fn == 0 and not guard_rejected and redaction_leaks == 0 and audit_meta_preserved
     return {
         "policy_version": rikka_guard.POLICY_VERSION,
         "all_passed": passed,
@@ -179,7 +185,8 @@ def run_benchmark() -> dict[str, Any]:
                 "sarif_results": len(p2_sarif["runs"][0]["results"]),
             },
             "soft200_catchall_trap": {
-                "passed": fp == 0 and fn == 0,
+                "passed": fp == 0 and fn == 0 and not guard_rejected,
+                "guard_rejected_paths": guard_rejected,
                 "tp": tp,
                 "fp": fp,
                 "tn": tn,
@@ -188,7 +195,7 @@ def run_benchmark() -> dict[str, Any]:
                 "recall": round(recall, 4),
                 "false_positive_rate": round(fpr, 4),
             },
-            "secret_redaction": {"passed": redaction_leaks == 0, "leaks": redaction_leaks},
+            "secret_redaction": {"passed": redaction_leaks == 0 and audit_meta_preserved, "leaks": redaction_leaks, "audit_meta_preserved": audit_meta_preserved},
         },
     }
 

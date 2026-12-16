@@ -5,8 +5,8 @@ description: >
   and anti-slop discipline for the Stress & Resilience Specialist Agent (stress).
 layer: style
 agent: stress
-version: 1.3.0
-last_updated: 2026-12-15
+version: 1.3.1
+last_updated: 2026-12-16
 ---
 
 # STYLE — Performance & Resilience Specialist (`stress`)

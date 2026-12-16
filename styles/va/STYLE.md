@@ -5,8 +5,8 @@ description: >
   reporting standards for the Vulnerability Assessment Specialist Agent (va).
 layer: style
 agent: va
-version: 1.3.0
-last_updated: 2026-12-15
+version: 1.3.1
+last_updated: 2026-12-16
 ---
 
 # STYLE — Vulnerability Assessment Specialist (`va`)
