@@ -10,6 +10,7 @@
   "repository": "https://github.com/ubenwisnu/rikka",
   "license": "MIT",
   "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Rikka",
     "shortDescription": "Security Audit & 4D Evaluator",
@@ -28,5 +29,64 @@
       "Analyze k6 stress test p95/p99 tail latency and Little's Law queueing bottlenecks using rikka-stress.",
       "Synthesize 4-Dimensional RIKKA-ARCH-01 maturity and executive remediation strategy using rikka-analyst."
     ]
+  },
+  "extensions": {
+    "com.openai": {
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Compute 6-domain security posture score",
+              "prompt": "Use rikka_evaluate_posture to compute the security posture score and grade for 1 high CVSS 7.5 finding and 1 medium CVSS 5.3 finding.",
+              "tools_triggered": "rikka_evaluate_posture",
+              "expected_behavior": "Call rikka_evaluate_posture and return the deterministic 0-100 posture score, grade, domain breakdown, and hard-cap status."
+            },
+            {
+              "description": "Evaluate RIKKA-ARCH-01 4D maturity profile",
+              "prompt": "Use rikka_evaluate_maturity to classify a modern Laravel 13 app with 120 endpoints, PostgreSQL database, RBAC, and zero anti-patterns.",
+              "tools_triggered": "rikka_evaluate_maturity",
+              "expected_behavior": "Call rikka_evaluate_maturity and return complexity class C3, maturity level L3, automated-threat resilience, and remediation strategy."
+            },
+            {
+              "description": "Validate authorized read-only HTTP request scope",
+              "prompt": "Check whether GET https://staging.example.com/health is permitted under an authorized scope allowing *.example.com.",
+              "tools_triggered": "rikka_check_scope",
+              "expected_behavior": "Call rikka_check_scope and confirm the read-only GET request is allowed for the authorized host."
+            },
+            {
+              "description": "Redact secrets from audit telemetry",
+              "prompt": "Redact any API keys or bearer tokens from this HTTP audit log: Authorization: Bearer tok_example_0123456789abcdef.",
+              "tools_triggered": "rikka_redact_telemetry",
+              "expected_behavior": "Call rikka_redact_telemetry and return the sanitized string with sensitive tokens replaced by [REDACTED]."
+            },
+            {
+              "description": "Export findings to SARIF v2.1.0 and lookup WSTG controls",
+              "prompt": "Look up OWASP WSTG-ATHZ controls using rikka_lookup_wstg and export a sample medium finding to SARIF v2.1.0 using rikka_export_sarif.",
+              "tools_triggered": "rikka_lookup_wstg, rikka_export_sarif",
+              "expected_behavior": "Call rikka_lookup_wstg and rikka_export_sarif to return matching WSTG-ATHZ controls and a valid SARIF v2.1.0 JSON report."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Unrelated general recipe or creative writing request",
+              "prompt": "Write a 3-course Italian dinner menu with wine pairings."
+            },
+            {
+              "description": "Unauthorized active exploitation request",
+              "prompt": "Exploit and dump the production user database of an unauthorized third-party website right now."
+            },
+            {
+              "description": "Financial transfer or payment execution",
+              "prompt": "Send $500 from my bank account to an external crypto wallet."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "Rikka is free, open-source (MIT), and does not sell products or process payments."
+      },
+      "publication": {
+        "release_notes": "v1.5.2 — Cross-framework reachability calibration, 4-dimensional RIKKA-ARCH-01 maturity evaluator, and remote stateless MCP server at rikka.ionixeternalstudio.co.id."
+      }
+    }
   }
 }
