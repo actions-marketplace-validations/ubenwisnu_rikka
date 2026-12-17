@@ -1,6 +1,6 @@
 name: "Rikka — Security Audit Guard & Posture Gate"
 author: "Uben Wisnu"
-description: "Non-destructive 6-layer cognitive security framework, host guard, 4D maturity evaluator (RIKKA-ARCH-01), and SARIF/posture CI gate."
+description: "Non-destructive 6-layer cognitive security guard, 4D maturity evaluator (RIKKA-ARCH-01), and posture CI gate."
 branding:
   icon: "shield"
   color: "purple"
