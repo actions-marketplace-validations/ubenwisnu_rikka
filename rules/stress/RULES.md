@@ -6,7 +6,7 @@ description: >
 layer: rules
 agent: stress
 enforcement: immutable
-version: 1.5.1
+version: 1.5.2
 last_updated: 2026-12-17
 ---
 

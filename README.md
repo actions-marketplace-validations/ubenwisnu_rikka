@@ -14,14 +14,14 @@
   <a href="examples/case-study-walkthrough.md">Studi Kasus</a> &nbsp;·&nbsp;
   <a href="MINDMAP.md">Mindmap</a> &nbsp;·&nbsp;
   <a href="rikka-skills.json">Manifest</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v1.5.1</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">v1.5.2</a> &nbsp;·&nbsp;
   <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml"><img src="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml/badge.svg" alt="Validasi CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisensi-MIT-228AD6.svg?style=flat-square" alt="Lisensi MIT"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/rilis-v1.5.1-EC1B7C.svg?style=flat-square" alt="Rilis v1.5.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/rilis-v1.5.2-EC1B7C.svg?style=flat-square" alt="Rilis v1.5.2"></a>
   <a href="#mulai-cepat--integrasi-4-bahasa"><img src="https://img.shields.io/badge/host_guard-Python%20%7C%20PHP%20%7C%20TS%20%7C%20Go-7B2CBF.svg?style=flat-square" alt="Host Guard 4 Bahasa"></a>
   <a href="evals/cases.jsonl"><img src="https://img.shields.io/badge/evals-60_rubrik_evaluasi-228AD6.svg?style=flat-square" alt="60 Rubrik Evaluasi"></a>
   <a href="memorys/attack-taxonomy/MEMORY.md"><img src="https://img.shields.io/badge/taksonomi-32_kelas_serangan-EC1B7C.svg?style=flat-square" alt="Taksonomi 32 Kelas Serangan"></a>
@@ -259,7 +259,7 @@ $posture = RikkaGuard::calculatePostureScore($domainChecks, rootReachable: true,
 
 ```text
 rikka/
-├── .claude-plugin/plugin.json                   # Manifes plugin Claude Code (v1.5.1)
+├── .claude-plugin/plugin.json                   # Manifes plugin Claude Code (v1.5.2)
 ├── .github/{CODEOWNERS,FUNDING.yml,dependabot.yml,workflows/validate.yml}
 ├── README.md · README.en.md                     # Dokumentasi lengkap Bahasa Indonesia & Inggris
 ├── SKILL.md                                     # Orkestrator utama Rikka
@@ -321,6 +321,7 @@ rikka/
 - [x] **v1.4.1** — **Pengerasan Paritas 4 Bahasa & Uji Jaringan/TLS Nyata (Menutup Temuan Review Independen v1.4.0)**: redaksi key sadar *camelCase* (`userPassword`, `jwtSecret`, `sessionToken`, `session_token`, `x-api-token`) + redaksi nilai non-string & subpohon objek/array dengan vektor bersama `standards/redaction-test-vectors.json`; validasi header RFC 7230 anti-CRLF/NUL lintas 4 bahasa; batas *wall-clock deadline* total seragam di Python/PHP/TS/Go (+ `DisableCompression: true` pada Go untuk paritas `raw_sha256` & presisi NAT64 `/96`+`/48` di PHP/TS); **uji nyata DNS pinning/rebinding + server HTTPS lokal TLS SNI & penolakan hostname salah lintas 4 bahasa** (`test_20`, `test_21`, `test_23`); penilai rubrik otomatis + *exit code* non-nol + perluasan korpus evaluasi **53 skenario** (`stress` 7→12) pada `evals/run_evals.py`; serta pengerasan `examples/minimal_orchestrator.py` (nonce rahasia tidak pernah dicetak, tanda tangan `/.env` ketat berjangkar baris, tahap LLM opsional `--llm-provider`).
 - [x] **v1.5.0** — **Model Evaluasi Keamanan Adil 4-Dimensi (`RIKKA-ARCH-01`)**: klasifikasi **Kelas Kompleksitas Aset (`C0`–`C3`)** untuk perbandingan *apple-to-apple* tanpa bias merek/valuasi biaya; **Dual-Axis Higiene Kerentanan (`N/A != 100%`) × Kematangan Rekayasa (`L0`–`L3`)** dengan penalti *anti-pattern* penyalahgunaan *framework*; **Ketahanan Ancaman Otomatis / AI (`critical_exposure`–`resilient`)**; serta vonis deterministik **`production_fitness`** & **`remediation_strategy`** (`rebuild_or_decommission` | `refactor_and_harden` | `patch_and_harden` | `maintain_and_monitor`). Dilengkapi `standards/maturity-evaluation.json`, `schemas/maturity.schema.json` (8 JSON Schema Draft 2020-12), `standards/maturity-test-vectors.json`, paritas 4 bahasa (`evaluateMaturityProfile()` di Python/PHP/TS/Go), pengayaan *White-Box Threat Hunter v2.0* pada 26 berkas kognitif, **60 skenario evals** (10/10 kontrol `RIKKA-*`), *4D Fairness Benchmark*, dan **24 rangkaian uji CI**.
 - [x] **v1.5.1** — **Pengerasan Transpor Atomik, Eval Grader, Sync Kontrak & Kalibrasi Klaim Jujur**: default aman `include_raw_body=false` (mencegah kebocoran rahasia tidak sengaja pada `body` sambil mempertahankan `raw_sha256` dari *wire bytes* asli & penanda `raw_body_included`), batas *wall-clock deadline* tunggal mencakup *TCP connect + TLS handshake + read*, dan *validated multi-IP fallback* (dengan larangan *retry* pada galat verifikasi TLS) lintas 4 bahasa (Python/PHP/TS/Go); penutupan celah negasi `"without"` + uji *adversarial false-pass* & disklaimer mode *mock* pada `evals/run_evals.py`; sinkronisasi `schemas/*.schema.json` & `standards/*.json` di `scripts/sync-to-project.sh`; `.github/dependabot.yml` + `RIKKA_REQUIRE_ALL=1` di CI agar *skip* runtime tidak pernah lolos diam-diam; serta kalibrasi transparan status validasi & bobot indikatif `RIKKA-ARCH-01`.
+- [x] **v1.5.2** — **Kalibrasi Keterjangkauan Lintas-Framework & Anti-False-Positive SAST/SCA**: pemisahan *hard-cap* RBAC/IDOR terverifikasi runtime vs heuristik SAST/AI statis (`verified === true`), kalibrasi keterjangkauan DB EOL terisolasi (`Medium` jika port tertutup) & advisori SCA *dev-server* build-time (`vite`/`webpack-dev-server` → `Low` pada runtime produksi terkompilasi tanpa menurunkan CVE pustaka runtime), pengecualian stub `index.php` anti-directory-listing di `uploads/`, presisi placeholder `?` dinamis & scoping kepemilikan user lintas framework, serta pembaruan manifes plugin & ikon spesialis.
 - [ ] **v1.6.0** — Adaptor guard Rust (`examples/rust/`), paket agen Blue-Team / Incident Triage (DFIR/TTIS) opsional, dan publikasi hasil evaluasi lapangan terhadap lab terbuka (OWASP Juice Shop / DVWA).
 
 *(Catatan cakupan arsitektur: Rikka tetap dijaga ringan dan bebas ketergantungan sebagai kerangka pengetahuan kognitif + skema kontrak + pustaka host guard, tidak dikembangkan menjadi aplikasi web/dashboard monolitik.)*
@@ -331,7 +332,7 @@ rikka/
 
 Full English documentation is available in **[`README.en.md`](README.en.md)**.
 
-**Rikka** (*六花*, six-petal crystal) `v1.5.1` is an open-source (MIT) **evidence-gated 6-layer cognitive knowledge framework** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`, `~6.3K–8.8K tokens` per specialist) for **four non-destructive AI security assessment agents** (`stress`, `va`, `pentest`, `analyst`), backed by:
+**Rikka** (*六花*, six-petal crystal) `v1.5.2` is an open-source (MIT) **evidence-gated 6-layer cognitive knowledge framework** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`, `~6.3K–8.8K tokens` per specialist) for **four non-destructive AI security assessment agents** (`stress`, `va`, `pentest`, `analyst`), backed by:
 
 - **8 JSON Schema Draft 2020-12 Contracts** (`schemas/`, including `scope.schema.json`, `RIKKA-ARCH-01` 4-Dimensional `maturity.schema.json`, and mandatory SHA-256 `evidenceProvenance` objects on `confirmed`/`verified` findings, with optional `CVSS v4.0`, `FIRST EPSS`, `whitebox_witness`, and dual-hash provenance fields).
 - **4-Language Deterministic Host Guards, 4D Maturity Evaluators & Atomic Secure HTTP Transports** (`examples/RikkaGuard.php`, `rikka_guard.py`, `rikkaGuard.ts`, `go/rikka_guard.go`) verified against shared cross-language test vectors (`standards/*-test-vectors.json`), live local HTTP/HTTPS TLS SNI & hostname-mismatch tests, stateful DNS-rebinding pinning tests, CRLF header rejection, and wall-clock deadline enforcement.

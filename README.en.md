@@ -12,14 +12,14 @@
   <a href="#evals-orchestrator--benchmarks">Evals &amp; Orchestrator</a> &nbsp;·&nbsp;
   <a href="examples/case-study-walkthrough.md">Case Study</a> &nbsp;·&nbsp;
   <a href="MINDMAP.md">Mindmap</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v1.5.1</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">v1.5.2</a> &nbsp;·&nbsp;
   <a href="README.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml"><img src="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml/badge.svg" alt="CI Validation"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-228AD6.svg?style=flat-square" alt="MIT License"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.5.1-EC1B7C.svg?style=flat-square" alt="Release v1.5.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.5.2-EC1B7C.svg?style=flat-square" alt="Release v1.5.2"></a>
   <a href="#4-language-deterministic-host-guards"><img src="https://img.shields.io/badge/host_guards-Python%20%7C%20PHP%20%7C%20TS%20%7C%20Go-7B2CBF.svg?style=flat-square" alt="4-Language Host Guards"></a>
   <a href="evals/cases.jsonl"><img src="https://img.shields.io/badge/evals-60_rubric_cases-228AD6.svg?style=flat-square" alt="60 Eval Rubric Cases"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/posture-non--destructive-0D9488.svg?style=flat-square" alt="Non-Destructive Posture"></a>

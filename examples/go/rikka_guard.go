@@ -1,6 +1,6 @@
 // Package rikkaguard implements the reference Deterministic Host Guard, 6-Layer Brain Loader,
 // Evidence-Based Posture Engine, Scope Gate, Dual-Canary Anti-Soft-200 Filter, OASIS SARIF v2.1.0
-// Exporter, 4D Maturity Evaluator (RIKKA-ARCH-01), and Atomic Secure HTTP Transport Adapter (RK-N01) for Rikka (v1.5.1).
+// Exporter, 4D Maturity Evaluator (RIKKA-ARCH-01), and Atomic Secure HTTP Transport Adapter (RK-N01) for Rikka (v1.5.2).
 //
 // Zero external dependencies — Go standard library only.
 package rikkaguard
@@ -33,7 +33,7 @@ import (
 )
 
 // PolicyVersion identifies the Rikka guard contract version implemented by this package.
-const PolicyVersion = "1.5.1"
+const PolicyVersion = "1.5.2"
 
 var (
 	allowedAgents  = map[string]bool{"stress": true, "va": true, "pentest": true, "analyst": true}

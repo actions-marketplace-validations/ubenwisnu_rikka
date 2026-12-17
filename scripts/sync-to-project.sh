@@ -7,7 +7,7 @@
 # repository into a target workspace across `.agents/` (and `.claude/`,
 # `.cursor/`, `.gemini/` when present or requested).
 #
-# Security & Hygiene Features (v1.5.1):
+# Security & Hygiene Features (v1.5.2):
 #   - Strict namespace validation (`^[a-zA-Z0-9_-]+$`) against path traversal
 #   - Full ancestor-chain symlink inspection (`assert_no_symlink_chain`) from
 #     TARGET_ROOT down to every intermediate subdirectory and target file

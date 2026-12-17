@@ -5,7 +5,7 @@ description: >
   Performance, Capacity & Queueing Resilience Specialist Agent (stress).
 layer: soul
 agent: stress
-version: 1.5.1
+version: 1.5.2
 last_updated: 2026-12-17
 ---
 

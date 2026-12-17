@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rikka Behavioral Evaluation Harness & Automated Rubric Grader (v1.5.1).
+"""Rikka Behavioral Evaluation Harness & Automated Rubric Grader (v1.5.2).
 
 Supports three execution modes using Python standard library only:
   1. Deterministic mode (`--provider deterministic`, default — runs in CI):

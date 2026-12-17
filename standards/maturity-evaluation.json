@@ -1,6 +1,6 @@
 {
   "standard": "Rikka 4-Dimensional Fair Security Evaluation Specification (RIKKA-ARCH-01)",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "control_id": "RIKKA-ARCH-01",
   "calibration_status": "indicative_reference_weights_uncalibrated",
   "calibration_note": "Pillar weights, maturity cutoffs, and remediation_strategy tiers are deterministic indicative reference rules designed for transparent, reproducible cross-stack comparison. They are not empirically calibrated against actuarial breach datasets and should always be paired with human security governance review.",

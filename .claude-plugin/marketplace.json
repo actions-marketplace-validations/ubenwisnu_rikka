@@ -7,13 +7,13 @@
   },
   "metadata": {
     "description": "Rikka — 6-Layer Cognitive Knowledge Framework for Authorized Non-Destructive Security Audit Testing (Stress, VA, Safe Pentest & Executive Governance).",
-    "version": "1.5.1"
+    "version": "1.5.2"
   },
   "plugins": [
     {
       "name": "rikka",
       "description": "Evidence-gated 6-layer cognitive security audit framework (Stress, VA, Safe Pentest, Executive Analyst) with OWASP WSTG v4.2, RIKKA-ARCH-01 4D Fair Evaluation, 8 Draft 2020-12 JSON Schemas, and 4-language Host Guards.",
-      "version": "1.5.1",
+      "version": "1.5.2",
       "author": {
         "name": "Uben Wisnu",
         "url": "https://github.com/ubenwisnu"

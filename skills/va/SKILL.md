@@ -6,7 +6,7 @@ description: >
   OS-distro backport confidence grading, client-side supply-chain hygiene, RPKI, and Post-Quantum TLS.
 layer: skill
 agent: va
-version: 1.5.1
+version: 1.5.2
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-17
@@ -48,7 +48,10 @@ Before confirming any candidate finding, challenge it with three refutation ques
   - `CVE-2026-109618` (CVSS v3.1 `9.8`, CISA KEV) & `CVE-2026-109619` (CVSS v3.1 `8.1`, CISA KEV): PHP core OOM state-corruption & global request UAF (`php2shell` class) affecting PHP `< 8.2.35`, `< 8.3.36`, `< 8.4.27`, `< 8.5.12` (fixed in `8.2.35`, `8.3.36`, `8.4.27`, `8.5.12`).
   - `CVE-2026-129289` (`GHSA-qc49-hpvq-g2w6`, NIST NVD): PHP-FPM FastCGI unread request-body smuggling affecting PHP `< 8.2.36`, `< 8.3.37`, `< 8.4.28`, `< 8.5.13` (fixed in `8.2.36`, `8.3.37`, `8.4.28`, `8.5.13`).
   - `CVE-2019-11043` (CISA KEV Nginx + PHP-FPM `fastcgi_split_path_info`), `CVE-2023-44487` (CISA KEV HTTP/2 Rapid Reset), `CVE-2024-6387` (OpenSSH `regreSSHion`), and **End-of-Life (EOL)** software branches receiving zero upstream security patches.
-- **OS-Distro Backport Confidence Calibration**: Enterprise Linux packages (`Ubuntu`, `Debian`, `RHEL`, `AlmaLinux`, `Alpine`) backport CVE fixes without incrementing upstream banner versions (e.g., `nginx/1.18.0 (Ubuntu)`). When a distro token is present, grade as **`Confidence: Medium (Verify OS Backport via dpkg/rpm/apk or White-Box SBOM)`** rather than issuing an unverified Critical hard-cap.
+- **OS-Distro Backport, Isolated DB EOL & Build-Time SCA Reachability Calibration**:
+  - Enterprise Linux packages (`Ubuntu`, `Debian`, `RHEL`, `AlmaLinux`, `Alpine`) backport CVE fixes without incrementing upstream banner versions (e.g., `nginx/1.18.0 (Ubuntu)`). Grade banner-only matches as **`Confidence: Medium (Verify OS Backport via dpkg/rpm/apk or White-Box SBOM)`** rather than issuing an unverified Critical hard-cap.
+  - **Network-Isolated Database EOL Calibration**: When an End-of-Life database/cache engine (`MariaDB`, `MySQL`, `PostgreSQL`, `Redis`) is detected via White-Box/Grey-Box specs **and** perimeter scanning confirms its service ports (`3306`, `5432`, `1433`, `1521`, `27017`, `6379`) are NOT publicly exposed, calibrate severity to **`Medium` (`AV:A/AC:H`, e.g., `5.8`)** rather than `High` (`7.5`); keep `High` (`7.5+`) when a database port is exposed.
+  - **Build-Time / Dev-Server-Only SCA Reachability**: When `OSV-Scanner` or `Trivy` flags a development-server-only advisory in a build-time frontend bundler (`vite`, `webpack-dev-server`, `esbuild`, `rollup`, `laravel-vite-plugin`, `storybook`, `vitest`, `jest`) on a compiled production application without an exposed dev server, calibrate severity to **`Low` (`AV:L/AC:H`, Build-Time / Dev Server Only)** while keeping **full Critical/High severity** on all runtime server libraries (`laravel/*`, `symfony/*`, `phpoffice/*`, `phenx/*`, `next`, `express`, `django`, `fastapi`, `axios`, `jquery`).
 
 ---
 

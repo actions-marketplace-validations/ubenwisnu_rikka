@@ -6,7 +6,7 @@ description: >
   readiness, and honest threat-taxonomy scope communication.
 layer: skill
 agent: analyst
-version: 1.5.1
+version: 1.5.2
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-17
@@ -51,7 +51,7 @@ Calibrate remediation urgency to both **CVSS/WSTG severity** and the target's **
 Interpret deterministic `RIKKA-ARCH-01` evaluations (`standards/maturity-evaluation.json`, `schemas/maturity.schema.json`, computed by `evaluate_maturity_profile` / `evaluateMaturityProfile`) across all four objective axes so multi-target comparisons remain strictly *apple-to-apple*:
 
 1. **Asset Complexity Class (`C0`–`C3`)**: Group and compare assets fairly by architectural scope (`C0` Static/Primitive Surface with `comparable_with_transactional: false`, `C1` Simple/Single-Role Utility, `C2` Standard Business Application, `C3` Enterprise/Mission-Critical Core). Always surface the `comparability_disclaimer` for `C0` and `C1` assets so a static page is never ranked above a complex transactional system.
-2. **Dual-Axis Fairness (`Vulnerability Hygiene` × `Engineering Maturity L0–L3`)**: Report both axes side by side. Enforce `N/A != 100%` (unassessed domains like Authentication/Session on a static site earn zero bonus credit) and penalize framework misuse/anti-patterns (`TrustProxies='*'`, `$guarded=[]`, raw SQL, missing RBAC policies, hardcoded secrets, EOL stacks) so sloppy modern-framework deployments fail both axes.
+2. **Dual-Axis Fairness (`Vulnerability Hygiene` × `Engineering Maturity L0–L3`)**: Report both axes side by side. Enforce `N/A != 100%` (unassessed domains like Authentication/Session on a static site earn zero bonus credit, and `C0` static sites must never be flagged `eol_runtime_or_framework` or `systemic_sqli_or_dangerous_sinks` from passive CSP text) and penalize genuine framework misuse/anti-patterns (`TrustProxies='*'`, `$guarded=[]`, unparameterized raw SQL, missing RBAC policies, hardcoded secrets, EOL stacks) so sloppy modern-framework deployments fail both axes. Trigger strict RBAC/IDOR hard caps (`verified === true`) only from runtime-verified bypasses or Critical (`CVSS >= 9.0`) access-control breaks — never from unverified static heuristics or speculative Medium AI code review hints.
 3. **Automated-Threat Resilience (`0–100`, `critical_exposure` | `vulnerable` | `defended` | `resilient`)**: Assess survivability against high-velocity automated and AI-assisted reconnaissance/exploitation chains (`zero_one_shot_exposure`, `anti_automation_controls`, `blast_radius_containment`, `crypto_supply_chain_readiness`). Any verified one-shot compromise vector (exposed webshell/tunnel, systemic SQLi, unpatched KEV/Critical RCE) drops `zero_one_shot_exposure` to `0` and caps rating at `critical_exposure`.
 4. **Objective Production Fitness & Strategic Remediation Verdict**: Translate technical signals into deterministic, evidence-grounded, and auditable indicative engineering decisions (`production_fitness`: `non_production_prototype` | `static_non_transactional` | `basic_operational` | `corporate_production` | `enterprise_critical_ready`; `remediation_strategy`: `rebuild_or_decommission` | `refactor_and_harden` | `patch_and_harden` | `maintain_and_monitor`) grounded strictly in verifiable technical telemetry for human governance review—**never** output monetary cost estimates, procurement budgets, or vendor-reputation generalizations.
 

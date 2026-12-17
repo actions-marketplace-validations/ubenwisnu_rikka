@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive regression, Draft 2020-12 schema, 4-language test-vector parity, 4D maturity fairness, network/TLS transport, evals & orchestrator suite for Rikka (v1.5.1)."""
+"""Comprehensive regression, Draft 2020-12 schema, 4-language test-vector parity, 4D maturity fairness, network/TLS transport, evals & orchestrator suite for Rikka (v1.5.2)."""
 
 from __future__ import annotations
 
@@ -142,7 +142,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         sys.stderr.write(f"\n[WARN] Skipping test: {msg} (set RIKKA_REQUIRE_ALL=1 to fail)\n")
         self.skipTest(msg)
 
-    def test_01_all_26_cognitive_files_have_uniform_v151_frontmatter(self) -> None:
+    def test_01_all_26_cognitive_files_have_uniform_v152_frontmatter(self) -> None:
         cognitive_files = [REPO_ROOT / "SKILL.md"]
         for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
             cognitive_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
@@ -170,7 +170,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
             self.assertIn(fields["layer"], valid_layers, f"Invalid layer in {md_path}")
             self.assertIn(fields["agent"], valid_agents, f"Invalid agent in {md_path}")
-            self.assertEqual(fields["version"], "1.5.1", f"Version mismatch in {md_path}")
+            self.assertEqual(fields["version"], "1.5.2", f"Version mismatch in {md_path}")
 
     def test_02_wstg_registry_and_posture_scoring_standards_are_consistent(self) -> None:
         registry = json.loads((REPO_ROOT / "standards" / "owasp-wstg-v42.json").read_text(encoding="utf-8"))
@@ -214,7 +214,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             schemas[name] = schema
 
         plugin = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin["version"], "1.5.1")
+        self.assertEqual(plugin["version"], "1.5.2")
 
         # RK-031: Verify real SHA-256 of examples/fixtures/app.js.map.sample (not empty-string hash!)
         fixture_bytes = (REPO_ROOT / "examples" / "fixtures" / "app.js.map.sample").read_bytes()
@@ -1385,7 +1385,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             res = rikka_guard.evaluate_maturity_profile(vec["input"])
             validate_draft202012_instance(mat_schema, res)
             exp = vec["expected"]
-            self.assertEqual(res["policy_version"], "1.5.1")
+            self.assertEqual(res["policy_version"], "1.5.2")
             self.assertEqual(res["asset_class"], exp["asset_class"], f"PY asset_class {vec['id']}")
             self.assertEqual(res["comparable_with_transactional"], exp["comparable_with_transactional"], f"PY comparable {vec['id']}")
             self.assertEqual(res["engineering_maturity_score"], exp["engineering_maturity_score"], f"PY mat_score {vec['id']}")

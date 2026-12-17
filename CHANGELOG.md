@@ -6,6 +6,21 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
+## [1.5.2] - 2026-12-18
+
+### Diperkeras & Dikalibrasi (Keterjangkauan Lintas-Framework, Anti-False-Positive SAST/SCA & Aset Plugin)
+- **Kalibrasi Keterjangkauan (*Reachability*) SCA & EOL Lintas-Framework (`skills/va/SKILL.md`, `standards/posture-scoring.json`)**:
+  1. **Isolasi Basis Data EOL**: Komponen basis data/cache berstatus EOL (`MariaDB`, `MySQL`, `PostgreSQL`, `Redis`) tanpa port layanan terbuka ke perimeter publik (`3306`, `5432`, `1433`, `1521`, `27017`, `6379`) dikalibrasi menjadi **`Medium` (`AV:A/AC:H`, mis. `5.8`)**, sementara port DB yang terekspos tetap **`High` (`7.5+`)**.
+  2. **Advisori SCA Build-Time / Dev-Server Only**: Advisori khusus *development server* pada bundler frontend build-time (`vite`, `webpack-dev-server`, `esbuild`, `rollup`, `laravel-vite-plugin`, `storybook`, `vitest`, `jest`) pada aplikasi produksi terkompilasi tanpa dev-server terekspos dikalibrasi ke **`Low` (`AV:L/AC:H`, Build-Time / Dev Server Only)** agar tidak mengunci aplikasi modern di Grade C/F secara keliru, sementara seluruh pustaka runtime server tetap penuh pada CVSS Critical/High.
+- **Anti-False-Positive White-Box SAST, Hunter & Dual-Axis Fairness (`skills/pentest/SKILL.md`, `skills/analyst/SKILL.md`, `standards/posture-scoring.json`)**:
+  1. **Pemisahan Hard-Cap RBAC/IDOR Runtime vs SAST Statis**: *Hard cap* RBAC/IDOR (`verified === true`) hanya dipicu oleh bypass kontrol akses terverifikasi runtime atau temuan Critical (`CVSS >= 9.0`), tidak lagi dari heuristik SAST statis maupun catatan spekulatif Medium AI Code Review.
+  2. **Stub `index.php` Anti-Directory-Listing**: Mengecualikan berkas stub `index.php` $\le 1\text{ KB}$ di direktori `uploads/` yang murni berisi `<meta http-equiv="refresh">`, komentar, `http_response_code(403)`, atau redirect aman tanpa superglobal/eksekusi berbahaya agar tidak divonis `Critical 10.0 Webshell` lintas framework PHP (WordPress, CI3/CI4, Laravel, Drupal, PHP Native).
+  3. **Ketepatan SAST & AI Code Review**: Mengenali builder placeholder `?` dinamis (`array_fill(..., '?')`), metadata tabel/key ORM di level file, aksi mutatif Livewire ber-scoping kepemilikan user, CSRF `$methods['post']` pada CodeIgniter 4, guard auth CodeIgniter 3, pengetatan deteksi PRNG lemah agar tidak menandai variabel generik `$key`, serta larangan melabeli unduhan (*download disposition*) sebagai `CWE-434` (upload).
+  4. **Perlindungan Aset `C0` & Substring Safety**: Target statis `C0` tidak lagi ditandai `eol_runtime_or_framework` atau `systemic_sqli_or_dangerous_sinks` akibat teks pasif CSP `'unsafe-eval'`.
+- **Manifes Plugin & Ikon Resmi**: Penyertaan manifes `.claude-plugin/marketplace.json`, `.codex-plugin/plugin.json`, ikon avatar Rikka `assets/rikka-icon.png`, serta 4 ikon spesialis SVG (`stress`, `va`, `pentest`, `analyst`).
+
+---
+
 ## [1.5.1] - 2026-12-17
 
 ### Ditambahkan & Diperkeras (Transpor Atomik, Eval Grader, Sync Kontrak & Transparansi Kalibrasi)
