@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "rikka",
+  "owner": {
+    "name": "Uben Wisnu",
+    "url": "https://github.com/ubenwisnu"
+  },
+  "metadata": {
+    "description": "Rikka — 6-Layer Cognitive Knowledge Framework for Authorized Non-Destructive Security Audit Testing (Stress, VA, Safe Pentest & Executive Governance).",
+    "version": "1.5.1"
+  },
+  "plugins": [
+    {
+      "name": "rikka",
+      "description": "Evidence-gated 6-layer cognitive security audit framework (Stress, VA, Safe Pentest, Executive Analyst) with OWASP WSTG v4.2, RIKKA-ARCH-01 4D Fair Evaluation, 8 Draft 2020-12 JSON Schemas, and 4-language Host Guards.",
+      "version": "1.5.1",
+      "author": {
+        "name": "Uben Wisnu",
+        "url": "https://github.com/ubenwisnu"
+      },
+      "homepage": "https://github.com/ubenwisnu/rikka",
+      "repository": "https://github.com/ubenwisnu/rikka",
+      "license": "MIT",
+      "category": "security",
+      "icon": "./.claude-plugin/icon.png",
+      "source": "./"
+    }
+  ]
+}

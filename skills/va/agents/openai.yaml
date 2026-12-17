@@ -1,0 +1,9 @@
+interface:
+  display_name: "Rikka VA"
+  short_description: "Vulnerability Assessment, CISA KEV, NVD/OSV, TLS PQC & RPKI"
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.svg"
+  brand_color: "#EC1B7C"
+  default_prompt: "Use $rikka-va to plan a stack-aware read-only Vulnerability Assessment with Anti-Soft-200 and CISA KEV/OSV correlation."
+policy:
+  allow_implicit_invocation: true

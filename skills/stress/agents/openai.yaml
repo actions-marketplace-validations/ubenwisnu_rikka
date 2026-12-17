@@ -1,0 +1,9 @@
+interface:
+  display_name: "Rikka Stress"
+  short_description: "k6 load, capacity, Little's Law & active-defense telemetry"
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.svg"
+  brand_color: "#0D9488"
+  default_prompt: "Use $rikka-stress to analyze k6 stress test latency, error breakdown (429/403 vs 5xx), and queueing capacity."
+policy:
+  allow_implicit_invocation: true

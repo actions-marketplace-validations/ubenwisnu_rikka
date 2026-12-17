@@ -1,0 +1,9 @@
+interface:
+  display_name: "Rikka Analyst"
+  short_description: "RIKKA-ARCH-01 4D Fair Evaluation & Executive Risk Governance"
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.svg"
+  brand_color: "#228AD6"
+  default_prompt: "Use $rikka-analyst to synthesize 4D RIKKA-ARCH-01 maturity, C0-C3 fairness, and executive remediation priorities."
+policy:
+  allow_implicit_invocation: true
