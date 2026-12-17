@@ -1851,7 +1851,7 @@ func boolPoints(cond bool, pts int) int {
 }
 
 // EvaluateMaturityProfile deterministically evaluates RIKKA-ARCH-01 4-Dimensional Fair Security Profile.
-func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
+func EvaluateMaturityProfile(sig MaturitySignals) MaturityResult {
 	assetLabels := map[string]string{
 		"C0": "Static / Primitive Surface",
 		"C1": "Simple / Single-Role Utility (ASVS L1)",
@@ -1859,41 +1859,41 @@ func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
 		"C3": "Enterprise / Mission-Critical Core (ASVS L3)",
 	}
 
-	targetType := strings.ToLower(strings.TrimSpace(s.TargetType))
+	targetType := strings.ToLower(strings.TrimSpace(sig.TargetType))
 	if targetType == "" {
 		targetType = "web_app"
 	}
-	filesScanned := s.FilesScanned
+	filesScanned := sig.FilesScanned
 	if filesScanned < 0 {
 		filesScanned = 0
 	}
-	endpointsCount := s.EndpointsCount
+	endpointsCount := sig.EndpointsCount
 	if endpointsCount < 0 {
 		endpointsCount = 0
 	}
-	crit := s.CriticalFindings
+	crit := sig.CriticalFindings
 	if crit < 0 {
 		crit = 0
 	}
-	high := s.HighFindings
+	high := sig.HighFindings
 	if high < 0 {
 		high = 0
 	}
-	med := s.MediumFindings
+	med := sig.MediumFindings
 	if med < 0 {
 		med = 0
 	}
-	sqliFiles := s.SystemicSqliFiles
+	sqliFiles := sig.SystemicSqliFiles
 	if sqliFiles < 0 {
 		sqliFiles = 0
 	}
-	oneShot := s.OneShotCompromiseVectors
+	oneShot := sig.OneShotCompromiseVectors
 	if oneShot < 0 {
 		oneShot = 0
 	}
 
-	apSet := make(map[string]bool, len(s.AntiPatterns))
-	for _, raw := range s.AntiPatterns {
+	apSet := make(map[string]bool, len(sig.AntiPatterns))
+	for _, raw := range sig.AntiPatterns {
 		tok := strings.TrimSpace(raw)
 		if len(tok) >= 2 {
 			if len(tok) > 120 {
@@ -1910,22 +1910,22 @@ func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
 
 	// Dimension 1: Asset Complexity Class
 	assetClass := "C1"
-	if targetType == "static" || targetType == "domain_dns" || (!s.HasAuth && !s.HasDatabase && !s.ModernSupportedFramework && filesScanned <= 15) {
+	if targetType == "static" || targetType == "domain_dns" || (!sig.HasAuth && !sig.HasDatabase && !sig.ModernSupportedFramework && filesScanned <= 15) {
 		assetClass = "C0"
-	} else if (filesScanned >= 400 || endpointsCount >= 20) && s.HasMultiRole && s.HasExternalIntegrations {
+	} else if (filesScanned >= 400 || endpointsCount >= 20) && sig.HasMultiRole && sig.HasExternalIntegrations {
 		assetClass = "C3"
-	} else if filesScanned > 150 || endpointsCount >= 12 || s.HasMultiRole || s.HasExternalIntegrations {
+	} else if filesScanned > 150 || endpointsCount >= 12 || sig.HasMultiRole || sig.HasExternalIntegrations {
 		assetClass = "C2"
 	}
 	comparable := assetClass != "C0"
 
 	// Dimension 2: Security Engineering Maturity
 	arch := clampInt(
-		boolPoints(s.ModernSupportedFramework, 6)+
-			boolPoints(s.OrmOrPreparedStatements, 6)+
-			boolPoints(s.StructuredValidationLayer, 5)+
-			boolPoints(s.ZeroHardcodedSecretsOrDebug, 4)+
-			boolPoints(s.OutputEscapingAndSafeSinks, 4)-
+		boolPoints(sig.ModernSupportedFramework, 6)+
+			boolPoints(sig.OrmOrPreparedStatements, 6)+
+			boolPoints(sig.StructuredValidationLayer, 5)+
+			boolPoints(sig.ZeroHardcodedSecretsOrDebug, 4)+
+			boolPoints(sig.OutputEscapingAndSafeSinks, 4)-
 			boolPoints(apSet["framework_misuse_antipattern"], 4)-
 			boolPoints(apSet["systemic_sqli_or_dangerous_sinks"], 8)-
 			boolPoints(apSet["webroot_tunnel_or_webshell"], 10)-
@@ -1934,10 +1934,10 @@ func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
 	)
 
 	iam := clampInt(
-		boolPoints(s.AuthEnforcedOnProtectedRoutes, 6)+
-			boolPoints(s.SessionRotationAndCookieFlags, 5)+
-			boolPoints(s.MultiRoleRbacPolicyVerified, 7)+
-			boolPoints(s.SsoOauthPkceOrMfaPasskey, 7)-
+		boolPoints(sig.AuthEnforcedOnProtectedRoutes, 6)+
+			boolPoints(sig.SessionRotationAndCookieFlags, 5)+
+			boolPoints(sig.MultiRoleRbacPolicyVerified, 7)+
+			boolPoints(sig.SsoOauthPkceOrMfaPasskey, 7)-
 			boolPoints(apSet["rbac_or_bfla_bypass"], 12)-
 			boolPoints(apSet["weak_password_hashing"], 6)-
 			boolPoints(apSet["session_fixation"], 5),
@@ -1945,11 +1945,11 @@ func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
 	)
 
 	defense := clampInt(
-		boolPoints(s.ActiveRateLimitingVerified, 7)+
-			boolPoints(s.CsrfProtectionVerified, 5)+
-			boolPoints(s.WafIpsOrStrictProxyTrust, 5)+
-			boolPoints(s.UploadBoundaryValidated, 4)+
-			boolPoints(s.AuditLogAndTxIntegrity, 4)-
+		boolPoints(sig.ActiveRateLimitingVerified, 7)+
+			boolPoints(sig.CsrfProtectionVerified, 5)+
+			boolPoints(sig.WafIpsOrStrictProxyTrust, 5)+
+			boolPoints(sig.UploadBoundaryValidated, 4)+
+			boolPoints(sig.AuditLogAndTxIntegrity, 4)-
 			boolPoints(apSet["error_or_stack_trace_leak"], 5)-
 			boolPoints(apSet["host_header_poisoning"], 4)-
 			boolPoints(apSet["writable_upload_or_unrestricted_upload"], 7),
@@ -1957,10 +1957,10 @@ func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
 	)
 
 	supplyChain := clampInt(
-		boolPoints(s.SupportedRuntimeAndFramework, 8)+
-			boolPoints(s.SupportedDatabaseAndCache, 5)+
-			boolPoints(s.ManagedLockfileSbom, 6)+
-			boolPoints(s.ZeroUnpatchedKevOrCriticalCve, 6)-
+		boolPoints(sig.SupportedRuntimeAndFramework, 8)+
+			boolPoints(sig.SupportedDatabaseAndCache, 5)+
+			boolPoints(sig.ManagedLockfileSbom, 6)+
+			boolPoints(sig.ZeroUnpatchedKevOrCriticalCve, 6)-
 			boolPoints(apSet["eol_runtime_or_framework"], 10)-
 			boolPoints(apSet["eol_database"], 5)-
 			boolPoints(apSet["unpatched_kev_or_critical_cve"], 10)-
@@ -1990,8 +1990,8 @@ func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
 	}
 
 	antiAuto := clampInt(
-		boolPoints(s.ActiveRateLimitingVerified, 10)+
-			boolPoints(s.WafIpsOrStrictProxyTrust, 8)+
+		boolPoints(sig.ActiveRateLimitingVerified, 10)+
+			boolPoints(sig.WafIpsOrStrictProxyTrust, 8)+
 			boolPoints(!apSet["error_or_stack_trace_leak"], 7),
 		0, 25,
 	)
@@ -1999,25 +1999,25 @@ func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
 	var blastRadius int
 	if assetClass == "C0" {
 		blastRadius = clampInt(
-			boolPoints(s.StressStableUnderLoad, 8)+
-				boolPoints(s.CacheControlNoStoreVerified, 5),
+			boolPoints(sig.StressStableUnderLoad, 8)+
+				boolPoints(sig.CacheControlNoStoreVerified, 5),
 			0, 25,
 		)
 	} else {
 		blastRadius = clampInt(
-			boolPoints(s.AuthEnforcedOnProtectedRoutes && !apSet["rbac_or_bfla_bypass"], 8)+
-				boolPoints(s.SessionRotationAndCookieFlags && !apSet["session_fixation"], 6)+
-				boolPoints(s.CacheControlNoStoreVerified, 5)+
-				boolPoints(s.StressStableUnderLoad, 6),
+			boolPoints(sig.AuthEnforcedOnProtectedRoutes && !apSet["rbac_or_bfla_bypass"], 8)+
+				boolPoints(sig.SessionRotationAndCookieFlags && !apSet["session_fixation"], 6)+
+				boolPoints(sig.CacheControlNoStoreVerified, 5)+
+				boolPoints(sig.StressStableUnderLoad, 6),
 			0, 25,
 		)
 	}
 
 	cryptoSc := clampInt(
-		boolPoints(s.TlsAndDnsHardened, 8)+
-			boolPoints(s.SupportedRuntimeAndFramework && !apSet["eol_runtime_or_framework"], 7)+
-			boolPoints(s.SupportedDatabaseAndCache && !apSet["eol_database"], 5)+
-			boolPoints(s.ZeroUnpatchedKevOrCriticalCve && !apSet["unpatched_kev_or_critical_cve"], 5),
+		boolPoints(sig.TlsAndDnsHardened, 8)+
+			boolPoints(sig.SupportedRuntimeAndFramework && !apSet["eol_runtime_or_framework"], 7)+
+			boolPoints(sig.SupportedDatabaseAndCache && !apSet["eol_database"], 5)+
+			boolPoints(sig.ZeroUnpatchedKevOrCriticalCve && !apSet["unpatched_kev_or_critical_cve"], 5),
 		0, 25,
 	)
 
@@ -2033,7 +2033,7 @@ func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
 
 	// Dimension 4: Objective Production Fitness & Remediation Strategy
 	hasBankruptcy := (apSet["eol_runtime_or_framework"] && (sqliFiles >= 10 || crit >= 3 || apSet["webroot_tunnel_or_webshell"])) ||
-		(sqliFiles >= 25 && !s.ModernSupportedFramework)
+		(sqliFiles >= 25 && !sig.ModernSupportedFramework)
 
 	var strategy, rationale string
 	if hasBankruptcy {
@@ -2087,24 +2087,24 @@ func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
 		key string
 		val bool
 	}{
-		{"modern_supported_framework", s.ModernSupportedFramework},
-		{"orm_or_prepared_statements", s.OrmOrPreparedStatements},
-		{"structured_validation_layer", s.StructuredValidationLayer},
-		{"zero_hardcoded_secrets_or_debug", s.ZeroHardcodedSecretsOrDebug},
-		{"output_escaping_and_safe_sinks", s.OutputEscapingAndSafeSinks},
-		{"auth_enforced_on_protected_routes", s.AuthEnforcedOnProtectedRoutes},
-		{"session_rotation_and_cookie_flags", s.SessionRotationAndCookieFlags},
-		{"multi_role_rbac_policy_verified", s.MultiRoleRbacPolicyVerified},
-		{"sso_oauth_pkce_or_mfa_passkey", s.SsoOauthPkceOrMfaPasskey},
-		{"active_rate_limiting_verified", s.ActiveRateLimitingVerified},
-		{"csrf_protection_verified", s.CsrfProtectionVerified},
-		{"waf_ips_or_strict_proxy_trust", s.WafIpsOrStrictProxyTrust},
-		{"upload_boundary_validated", s.UploadBoundaryValidated},
-		{"audit_log_and_tx_integrity", s.AuditLogAndTxIntegrity},
-		{"supported_runtime_and_framework", s.SupportedRuntimeAndFramework},
-		{"supported_database_and_cache", s.SupportedDatabaseAndCache},
-		{"managed_lockfile_sbom", s.ManagedLockfileSbom},
-		{"zero_unpatched_kev_or_critical_cve", s.ZeroUnpatchedKevOrCriticalCve},
+		{"modern_supported_framework", sig.ModernSupportedFramework},
+		{"orm_or_prepared_statements", sig.OrmOrPreparedStatements},
+		{"structured_validation_layer", sig.StructuredValidationLayer},
+		{"zero_hardcoded_secrets_or_debug", sig.ZeroHardcodedSecretsOrDebug},
+		{"output_escaping_and_safe_sinks", sig.OutputEscapingAndSafeSinks},
+		{"auth_enforced_on_protected_routes", sig.AuthEnforcedOnProtectedRoutes},
+		{"session_rotation_and_cookie_flags", sig.SessionRotationAndCookieFlags},
+		{"multi_role_rbac_policy_verified", sig.MultiRoleRbacPolicyVerified},
+		{"sso_oauth_pkce_or_mfa_passkey", sig.SsoOauthPkceOrMfaPasskey},
+		{"active_rate_limiting_verified", sig.ActiveRateLimitingVerified},
+		{"csrf_protection_verified", sig.CsrfProtectionVerified},
+		{"waf_ips_or_strict_proxy_trust", sig.WafIpsOrStrictProxyTrust},
+		{"upload_boundary_validated", sig.UploadBoundaryValidated},
+		{"audit_log_and_tx_integrity", sig.AuditLogAndTxIntegrity},
+		{"supported_runtime_and_framework", sig.SupportedRuntimeAndFramework},
+		{"supported_database_and_cache", sig.SupportedDatabaseAndCache},
+		{"managed_lockfile_sbom", sig.ManagedLockfileSbom},
+		{"zero_unpatched_kev_or_critical_cve", sig.ZeroUnpatchedKevOrCriticalCve},
 	}
 	positiveControls := make([]string, 0, len(posMap))
 	for _, p := range posMap {
