@@ -1,0 +1,73 @@
+name: "Rikka — Security Audit Guard & Posture Gate"
+author: "Uben Wisnu"
+description: "Non-destructive 6-layer cognitive security framework, host guard, 4D maturity evaluator (RIKKA-ARCH-01), and SARIF/posture CI gate."
+branding:
+  icon: "shield"
+  color: "purple"
+inputs:
+  mode:
+    description: "Execution mode: 'self-test' (verify Rikka contracts & evals) or 'posture-check' (evaluate a findings JSON file)."
+    required: false
+    default: "self-test"
+  findings-file:
+    description: "Path to findings JSON file when mode is 'posture-check'."
+    required: false
+    default: ""
+  fail-on-grade:
+    description: "Minimum passing grade when mode is 'posture-check' (e.g. 'C', 'B', 'A'). Empty disables gating."
+    required: false
+    default: ""
+outputs:
+  status:
+    description: "Result status ('passed' or 'failed')."
+    value: ${{ steps.rikka-gate.outputs.status }}
+  grade:
+    description: "Computed security posture grade (when posture-check runs)."
+    value: ${{ steps.rikka-gate.outputs.grade }}
+runs:
+  using: "composite"
+  steps:
+    - name: Run Rikka Security Guard / Gate
+      id: rikka-gate
+      shell: bash
+      env:
+        RIKKA_MODE: ${{ inputs.mode }}
+        RIKKA_FINDINGS_FILE: ${{ inputs.findings-file }}
+        RIKKA_MIN_GRADE: ${{ inputs.fail-on-grade }}
+        RIKKA_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        if [ "$RIKKA_MODE" = "posture-check" ]; then
+          if [ -z "$RIKKA_FINDINGS_FILE" ] || [ ! -f "$RIKKA_FINDINGS_FILE" ]; then
+            echo "::error::findings-file not found: $RIKKA_FINDINGS_FILE"
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          python3 - <<'PY'
+        import json, os, sys
+        sys.path.insert(0, os.path.join(os.environ["RIKKA_ACTION_PATH"], "examples"))
+        from rikka_guard import calculate_posture_score
+        with open(os.environ["RIKKA_FINDINGS_FILE"], "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        findings = data if isinstance(data, list) else data.get("findings", [])
+        res = calculate_posture_score({"findings": findings})
+        grade = str(res.get("grade") or "UNASSESSED")
+        score = res.get("overall_score")
+        print(f"Rikka Posture: score={score} grade={grade}")
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write(f"grade={grade}\n")
+        order = {"A+": 7, "A": 6, "B": 5, "C": 4, "D": 3, "F": 2, "UNASSESSED": 1}
+        min_g = os.environ.get("RIKKA_MIN_GRADE", "").strip().upper()
+        if min_g and order.get(grade, 0) < order.get(min_g, 0):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                out.write("status=failed\n")
+            print(f"::error::Rikka posture grade {grade} is below required minimum {min_g}")
+            sys.exit(1)
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            out.write("status=passed\n")
+        PY
+        else
+          python3 "$RIKKA_ACTION_PATH/examples/minimal_orchestrator.py" --self-test
+          echo "grade=N/A" >> "$GITHUB_OUTPUT"
+          echo "status=passed" >> "$GITHUB_OUTPUT"
+        fi
