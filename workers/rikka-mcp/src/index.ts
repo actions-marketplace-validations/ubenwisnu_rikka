@@ -337,6 +337,16 @@ export default {
       );
     }
 
+    if (request.method === "GET" && url.pathname === "/.well-known/openai-apps-challenge") {
+      return new Response("yeJcTRoiiVPm0s-ac6pyRQ-18EurMqYEBIbk0mZjdK8", {
+        status: 200,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
     if (request.method === "GET" && (url.pathname === "/privacy" || url.pathname === "/terms" || url.pathname === "/support")) {
       const pageContent: Record<string, { title: string; body: string }> = {
         "/privacy": {
