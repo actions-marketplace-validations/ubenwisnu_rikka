@@ -2,7 +2,14 @@
   "mcpServers": {
     "rikka": {
       "type": "http",
-      "url": "https://rikka.ionixeternalstudio.co.id/mcp"
+      "url": "https://rikka.ionixeternalstudio.co.id/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "none"
+          }
+        }
+      }
     }
   }
 }
