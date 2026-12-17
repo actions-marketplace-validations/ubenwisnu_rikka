@@ -6,6 +6,8 @@ Thumbs.db
 .idea/
 .vscode/
 node_modules/
+.wrangler/
+dist/
 __pycache__/
 *.pyc
 .rikka-leak-patterns

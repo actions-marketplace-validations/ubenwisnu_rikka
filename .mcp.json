@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rikka": {
+      "type": "http",
+      "url": "https://rikka-mcp.ionixeternalstudio.co.id/mcp"
+    }
+  }
+}
