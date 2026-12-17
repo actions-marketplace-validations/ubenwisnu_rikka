@@ -5,8 +5,8 @@ description: >
   Capacity & Resilience Specialist Agent (stress).
 layer: workflow
 agent: stress
-version: 1.4.1
-last_updated: 2026-12-16
+version: 1.5.0
+last_updated: 2026-12-17
 ---
 
 # WORKFLOW — Performance & Resilience Specialist (`stress`)

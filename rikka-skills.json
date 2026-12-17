@@ -2,12 +2,12 @@
   "schema_version": "1.0.0",
   "name": "rikka",
   "display_name": "Rikka — 6-Layer Cognitive Security Audit Testing Framework",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "license": "MIT",
   "author": "Uben Wisnu",
   "repository": "https://github.com/ubenwisnu/rikka",
   "posture": "defensive-non-destructive",
-  "last_updated": "2026-12-16",
+  "last_updated": "2026-12-17",
   "orchestrator": {
     "id": "rikka",
     "path": "SKILL.md",
@@ -92,7 +92,8 @@
         "RIKKA-API-01",
         "RIKKA-AUTH-01",
         "RIKKA-SUP-01",
-        "RIKKA-AI-01"
+        "RIKKA-AI-01",
+        "RIKKA-ARCH-01"
       ],
       "files": {
         "soul": "souls/va/SOUL.md",
@@ -107,7 +108,8 @@
         "schemas/assess.schema.json",
         "schemas/challenge.schema.json",
         "schemas/finding.schema.json",
-        "schemas/posture.schema.json"
+        "schemas/posture.schema.json",
+        "schemas/maturity.schema.json"
       ]
     },
     {
@@ -161,7 +163,8 @@
         "RIKKA-API-01",
         "RIKKA-AUTH-01",
         "RIKKA-SUP-01",
-        "RIKKA-AI-01"
+        "RIKKA-AI-01",
+        "RIKKA-ARCH-01"
       ],
       "files": {
         "soul": "souls/pentest/SOUL.md",
@@ -176,7 +179,8 @@
         "schemas/assess.schema.json",
         "schemas/challenge.schema.json",
         "schemas/finding.schema.json",
-        "schemas/posture.schema.json"
+        "schemas/posture.schema.json",
+        "schemas/maturity.schema.json"
       ]
     },
     {
@@ -191,7 +195,11 @@
       "domains": [
         "governance-compliance",
         "executive-reporting",
-        "risk-prioritization"
+        "risk-prioritization",
+        "architectural-maturity"
+      ],
+      "controls": [
+        "RIKKA-ARCH-01"
       ],
       "files": {
         "soul": "souls/analyst/SOUL.md",
@@ -203,6 +211,7 @@
       },
       "schemas": [
         "schemas/posture.schema.json",
+        "schemas/maturity.schema.json",
         "schemas/analyst-report.schema.json"
       ]
     }
@@ -244,15 +253,22 @@
     "stress-capacity": {
       "description": "Non-destructive k6 load/stress/spike/soak profiling, Little's Law saturation modeling, and active-defense 429/403/401 telemetry",
       "non_destructive": true
+    },
+    "architectural-maturity": {
+      "description": "4-Dimensional Fair Security Evaluation (Asset Class C0-C3, Dual-Axis Vulnerability Hygiene & Engineering Maturity L0-L3, Automated-Threat Resilience, and Objective Production Fitness / Remediation Strategy)",
+      "control": "RIKKA-ARCH-01",
+      "non_destructive": true
     }
   },
   "standards": [
     "standards/owasp-wstg-v42.json",
     "standards/posture-scoring.json",
+    "standards/maturity-evaluation.json",
     "standards/mutating-tokens.json",
     "standards/non-global-ip-ranges.json",
     "standards/ip-request-test-vectors.json",
     "standards/posture-test-vectors.json",
+    "standards/maturity-test-vectors.json",
     "standards/scope-test-vectors.json",
     "standards/soft200-test-vectors.json",
     "standards/redaction-test-vectors.json"
@@ -263,6 +279,7 @@
     "schemas/challenge.schema.json",
     "schemas/finding.schema.json",
     "schemas/posture.schema.json",
+    "schemas/maturity.schema.json",
     "schemas/stress-report.schema.json",
     "schemas/analyst-report.schema.json"
   ],

@@ -1,6 +1,6 @@
 {
   "standard": "Rikka Weighted 6-Domain Security Posture Scoring Specification",
-  "version": "1.3.0",
+  "version": "1.5.0",
   "scale": {
     "min_score": 0,
     "max_score": 100
@@ -143,10 +143,11 @@
       "not_applicable": "Removed from the denominator.",
       "not_tested": "Stays in the denominator with zero credit."
     },
-    "unassessed_domain": "A domain with no pass/fail evidence is unassessed: it is excluded from the score, reported as null in domains[] and listed in unassessed_domains[]. An empty list is never treated as full marks. Exception: if the root is unreachable, evidence-less domains score 0.",
+    "unassessed_domain": "A domain with no pass/fail evidence is unassessed: it is excluded from the score, reported as null in domains[] and listed in unassessed_domains[]. An empty list is never treated as full marks (N/A != 100%). On static/informational targets without authentication, sessions, or database, authentication_access MUST remain unassessed rather than earning free points. Exception: if the root is unreachable, evidence-less domains score 0.",
     "out_of_scope_domain": "capacity_resilience = null means Stress Testing is out of scope and is excluded from both numerator and coverage denominator.",
     "coverage": "coverage = assessed domain weight / in-scope domain weight.",
     "coverage_effect": "coverage < 0.9 adds HC-INSUFFICIENT-COVERAGE (max 94, so A+ is unavailable). coverage < 0.5 without an evidence-based hard cap gives grade UNASSESSED. No assessed domain gives overall_score = null.",
+    "apple_to_apple_pairing": "Always pair this Vulnerability Hygiene posture score with standards/maturity-evaluation.json (RIKKA-ARCH-01: Asset Complexity Class C0-C3, Security Engineering Maturity L0-L3, Automated-Threat Resilience, and Production Fitness / Remediation Strategy) so static or minimal utilities are never falsely ranked above complex hardened enterprise systems.",
     "flag_derivation": "Hard-cap flags are derived by derivePostureFlags()/derive_posture_flags() from findings with verified === true. LLM-supplied booleans may only add caps, never remove them. Tags: unpatched_kev, exposed_sensitive_artifact, public_oob_mgmt, public_database, client_bundle_secret, writable_upload. Two or more verified Medium findings trigger HC-VENDOR-NEGLIGENCE."
   }
 }

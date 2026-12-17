@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal Reference Collector & Optional LLM Audit Pipeline for Rikka (v1.4.1).
+"""Minimal Reference Collector & Optional LLM Audit Pipeline for Rikka (v1.5.0).
 
 Demonstrates how a host application wires Rikka's deterministic Host Guard and 6-layer
 cognitive prompts into an executable, fail-closed, non-destructive audit pipeline:

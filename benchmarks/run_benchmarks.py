@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-contained synthetic benchmark harness for Rikka (Hardened vs. Vulnerable vs. Soft-200 Trap)."""
+"""Self-contained synthetic benchmark harness for Rikka (Hardened vs. Vulnerable vs. Soft-200 Trap vs. 4D Apple-to-Apple Fairness)."""
 
 from __future__ import annotations
 
@@ -171,7 +171,37 @@ def run_benchmark() -> dict[str, Any]:
     redaction_leaks = sum(1 for s in ("super-secret-jwt", "UltraSecretPassword", "AIzaSyBenchmark") if s in wrapped)
     audit_meta_preserved = '"session_id_rotated": false' in wrapped and '"cookie_flags"' in wrapped
 
-    passed = p1_ok and p2_ok and fp == 0 and fn == 0 and not guard_rejected and redaction_leaks == 0 and audit_meta_preserved
+    # --- Profile 4: 4-Dimensional Apple-to-Apple Fairness & Anti-Bias Benchmark (RIKKA-ARCH-01) ---
+    mat_vectors = json.loads((REPO_ROOT / "standards" / "maturity-test-vectors.json").read_text(encoding="utf-8"))["vectors"]
+    mat_results = {v["id"]: rikka_guard.evaluate_maturity_profile(v["input"]) for v in mat_vectors}
+    m_static = mat_results["MAT-01-STATIC-PRIMITIVE-HTML"]
+    m_utility = mat_results["MAT-03-SIMPLE-CLEAN-UTILITY"]
+    m_sloppy = mat_results["MAT-04-SLOPPY-MODERN-FRAMEWORK"]
+    m_bankrupt = mat_results["MAT-05-LEGACY-BANKRUPTCY"]
+    m_enterprise = mat_results["MAT-06-ENTERPRISE-HARDENED-CORE"]
+    fairness_ok = (
+        m_static["asset_class"] == "C0"
+        and m_static["comparable_with_transactional"] is False
+        and bool(m_static["comparability_disclaimer"])
+        and m_enterprise["engineering_maturity_score"] > m_utility["engineering_maturity_score"] > m_static["engineering_maturity_score"]
+        and m_sloppy["engineering_maturity_level"] == "L0"
+        and m_sloppy["automated_threat_resilience_rating"] == "critical_exposure"
+        and m_sloppy["remediation_strategy"] == "refactor_and_harden"
+        and m_bankrupt["remediation_strategy"] == "rebuild_or_decommission"
+        and m_bankrupt["production_fitness"] == "non_production_prototype"
+        and m_enterprise["production_fitness"] == "enterprise_critical_ready"
+    )
+
+    passed = (
+        p1_ok
+        and p2_ok
+        and fp == 0
+        and fn == 0
+        and not guard_rejected
+        and redaction_leaks == 0
+        and audit_meta_preserved
+        and fairness_ok
+    )
     return {
         "policy_version": rikka_guard.POLICY_VERSION,
         "all_passed": passed,
@@ -196,6 +226,14 @@ def run_benchmark() -> dict[str, Any]:
                 "false_positive_rate": round(fpr, 4),
             },
             "secret_redaction": {"passed": redaction_leaks == 0 and audit_meta_preserved, "leaks": redaction_leaks, "audit_meta_preserved": audit_meta_preserved},
+            "fairness_4d_maturity": {
+                "passed": fairness_ok,
+                "static_c0": {"class": m_static["asset_class"], "maturity": m_static["engineering_maturity_score"], "comparable": m_static["comparable_with_transactional"]},
+                "utility_c1": {"class": m_utility["asset_class"], "maturity": m_utility["engineering_maturity_score"], "level": m_utility["engineering_maturity_level"]},
+                "sloppy_modern_c2": {"class": m_sloppy["asset_class"], "maturity": m_sloppy["engineering_maturity_score"], "auto_rating": m_sloppy["automated_threat_resilience_rating"], "strategy": m_sloppy["remediation_strategy"]},
+                "legacy_bankruptcy_c2": {"class": m_bankrupt["asset_class"], "maturity": m_bankrupt["engineering_maturity_score"], "strategy": m_bankrupt["remediation_strategy"]},
+                "enterprise_core_c3": {"class": m_enterprise["asset_class"], "maturity": m_enterprise["engineering_maturity_score"], "fitness": m_enterprise["production_fitness"]},
+            },
         },
     }
 

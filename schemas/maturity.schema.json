@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ubenwisnu/rikka/schemas/maturity.schema.json",
+  "title": "Rikka 4-Dimensional Security Maturity, Complexity & Automated-Threat Resilience Evaluation",
+  "description": "Strict Draft 2020-12 schema for RIKKA-ARCH-01 deterministic evaluation (Asset Class C0-C3, Engineering Maturity L0-L3, Automated-Threat Resilience, Production Fitness & Remediation Strategy).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "policy_version",
+    "control_id",
+    "asset_class",
+    "asset_class_label",
+    "comparable_with_transactional",
+    "engineering_maturity_score",
+    "engineering_maturity_level",
+    "engineering_maturity_pillars",
+    "automated_threat_resilience_score",
+    "automated_threat_resilience_rating",
+    "automated_threat_pillars",
+    "production_fitness",
+    "remediation_strategy",
+    "remediation_rationale",
+    "anti_patterns_detected",
+    "positive_controls_verified",
+    "comparability_disclaimer"
+  ],
+  "properties": {
+    "policy_version": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 32
+    },
+    "control_id": {
+      "type": "string",
+      "const": "RIKKA-ARCH-01"
+    },
+    "asset_class": {
+      "type": "string",
+      "enum": ["C0", "C1", "C2", "C3"]
+    },
+    "asset_class_label": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 120
+    },
+    "comparable_with_transactional": {
+      "type": "boolean"
+    },
+    "engineering_maturity_score": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "engineering_maturity_level": {
+      "type": "string",
+      "enum": ["L0", "L1", "L2", "L3"]
+    },
+    "engineering_maturity_pillars": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "architecture_code_hygiene",
+        "identity_access_engineering",
+        "active_defense_integrity",
+        "supply_chain_lifecycle"
+      ],
+      "properties": {
+        "architecture_code_hygiene": { "type": "integer", "minimum": 0, "maximum": 25 },
+        "identity_access_engineering": { "type": "integer", "minimum": 0, "maximum": 25 },
+        "active_defense_integrity": { "type": "integer", "minimum": 0, "maximum": 25 },
+        "supply_chain_lifecycle": { "type": "integer", "minimum": 0, "maximum": 25 }
+      }
+    },
+    "automated_threat_resilience_score": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "automated_threat_resilience_rating": {
+      "type": "string",
+      "enum": ["critical_exposure", "vulnerable", "defended", "resilient"]
+    },
+    "automated_threat_pillars": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "zero_one_shot_exposure",
+        "anti_automation_controls",
+        "blast_radius_containment",
+        "crypto_supply_chain_readiness"
+      ],
+      "properties": {
+        "zero_one_shot_exposure": { "type": "integer", "minimum": 0, "maximum": 25 },
+        "anti_automation_controls": { "type": "integer", "minimum": 0, "maximum": 25 },
+        "blast_radius_containment": { "type": "integer", "minimum": 0, "maximum": 25 },
+        "crypto_supply_chain_readiness": { "type": "integer", "minimum": 0, "maximum": 25 }
+      }
+    },
+    "production_fitness": {
+      "type": "string",
+      "enum": [
+        "non_production_prototype",
+        "static_non_transactional",
+        "basic_operational",
+        "corporate_production",
+        "enterprise_critical_ready"
+      ]
+    },
+    "remediation_strategy": {
+      "type": "string",
+      "enum": [
+        "rebuild_or_decommission",
+        "refactor_and_harden",
+        "patch_and_harden",
+        "maintain_and_monitor"
+      ]
+    },
+    "remediation_rationale": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 600
+    },
+    "anti_patterns_detected": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 2, "maxLength": 120 },
+      "uniqueItems": true
+    },
+    "positive_controls_verified": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 2, "maxLength": 120 },
+      "uniqueItems": true
+    },
+    "comparability_disclaimer": {
+      "type": ["string", "null"],
+      "maxLength": 500
+    }
+  }
+}

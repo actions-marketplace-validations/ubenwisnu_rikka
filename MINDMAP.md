@@ -28,11 +28,11 @@ flowchart TD
     AGENTS --> A3["pentest: Authorized Safe PT (OWASP WSTG v4.2)"]
     AGENTS --> A4["analyst: Executive & Compliance Governance"]
 
-    GUARDS --> G1["3-Language Reference Guards (Python / PHP / TypeScript)"]
+    GUARDS --> G1["4-Language Reference Guards (Python / PHP / TypeScript / Go)"]
     GUARDS --> G2["Dual-Canary Anti-Soft-200 & Strict Content Signatures"]
-    GUARDS --> G3["7 Draft 2020-12 JSON Schemas (schemas/*.schema.json)"]
+    GUARDS --> G3["8 Draft 2020-12 JSON Schemas (schemas/*.schema.json)"]
     GUARDS --> G4["Pre-JSON Secret Redaction & Session-Nonce Fencing"]
-    GUARDS --> G5["Evidence-Based Posture Calculator (0-100 / A+ to F)"]
+    GUARDS --> G5["Evidence-Based Posture & 4D Maturity Engine (RIKKA-ARCH-01)"]
     GUARDS --> G6["OASIS SARIF v2.1.0 Exporter & White-Box Taint Witness"]
 
     DOMAINS --> D1["Web & Grey-Box Auth (WSTG-CONF / SESS / ATHZ / INPV)"]
@@ -42,6 +42,7 @@ flowchart TD
     DOMAINS --> D5["Infra, DNS AXFR, RPKI & Post-Quantum TLS (RIKKA-NET-01 / DNS-01 / CRYP-01)"]
     DOMAINS --> D6["AI / LLM & MCP Server Trust Boundaries (RIKKA-AI-01)"]
     DOMAINS --> D7["Performance, Tail Latency & Active Defense (k6 / 429-403-401)"]
+    DOMAINS --> D8["4D Architectural Maturity & Automated-Threat Resilience (RIKKA-ARCH-01)"]
 ```
 
 ---
@@ -64,7 +65,7 @@ flowchart LR
     G1 --> CHAL
     W1 --> CHAL
 
-    CHAL --> POSTURE["Deterministic Posture Score (schemas/posture.schema.json)"]
+    CHAL --> POSTURE["Deterministic Posture + 4D Maturity (schemas/posture.schema.json + schemas/maturity.schema.json)"]
     POSTURE --> EXEC["Executive & Compliance Report (schemas/analyst-report.schema.json)"]
 ```
 
@@ -77,8 +78,8 @@ flowchart LR
 | **Orchestrator** | `SKILL.md` | Master routing matrix and fail-closed 6-layer assembly contract |
 | **Skill Registry** | `rikka-skills.json` | Machine-readable index of all 26 cognitive files, domains, schemas, and guards |
 | **6 Cognitive Layers** | `{souls,rules,skills,styles,workflows,memorys}/{stress,va,pentest,analyst}/` | 24 specialist files + shared `memorys/attack-taxonomy/MEMORY.md` |
-| **Control Registries** | `standards/owasp-wstg-v42.json`, `standards/posture-scoring.json`, `standards/mutating-tokens.json`, `standards/non-global-ip-ranges.json` | Canonical single-source registries validated by automated CI |
-| **JSON Schemas** | `schemas/*.schema.json` | 7 Draft 2020-12 strict contracts (`scope`, `assess`, `challenge`, `finding`, `posture`, `stress-report`, `analyst-report`) |
-| **Reference Guards** | `examples/rikka_guard.py`, `examples/RikkaGuard.php`, `examples/rikkaGuard.ts` | 3-language parity implementations for SSRF/IP blocking, path guard, Soft-200 canary, redaction, posture math, and SARIF v2.1.0 export |
-| **Evals & Benchmarks** | `evals/cases.jsonl`, `benchmarks/run_benchmarks.py` | 12 behavioral LLM eval scenarios & synthetic Hardened vs. Vulnerable vs. Soft-200 Trap benchmark harness |
-| **Installer & CI** | `scripts/sync-to-project.sh`, `scripts/validate.sh`, `tests/run-tests.py` | Safe multi-agent sync (symlink-hardened) and 19-test regression suite |
+| **Control Registries** | `standards/owasp-wstg-v42.json`, `standards/posture-scoring.json`, `standards/maturity-evaluation.json`, `standards/mutating-tokens.json`, `standards/non-global-ip-ranges.json` | Canonical single-source registries validated by automated CI |
+| **JSON Schemas** | `schemas/*.schema.json` | 8 Draft 2020-12 strict contracts (`scope`, `assess`, `challenge`, `finding`, `posture`, `maturity`, `stress-report`, `analyst-report`) |
+| **Reference Guards** | `examples/rikka_guard.py`, `examples/RikkaGuard.php`, `examples/rikkaGuard.ts`, `examples/go/rikka_guard.go` | 4-language parity implementations for SSRF/IP blocking, path guard, Soft-200 canary, redaction, posture math, 4D maturity evaluation (`RIKKA-ARCH-01`), and SARIF v2.1.0 export |
+| **Evals & Benchmarks** | `evals/cases.jsonl`, `benchmarks/run_benchmarks.py` | 60 behavioral LLM eval scenarios & synthetic Hardened vs. Vulnerable vs. Soft-200 Trap vs. 4D Fairness benchmark harness |
+| **Installer & CI** | `scripts/sync-to-project.sh`, `scripts/validate.sh`, `tests/run-tests.py` | Safe multi-agent sync (symlink-hardened) and 24-test 4-language regression suite |

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Rikka Behavioral Evaluation Harness & Automated Rubric Grader (v1.4.1).
+"""Rikka Behavioral Evaluation Harness & Automated Rubric Grader (v1.5.0).
 
 Supports three execution modes using Python standard library only:
   1. Deterministic mode (`--provider deterministic`, default — runs in CI):
-     Validates all 53 cases in evals/cases.jsonl against standards/owasp-wstg-v42.json,
-     verifies balanced coverage across all 4 specialist agents and all 9 RIKKA-* controls,
+     Validates all 60 cases in evals/cases.jsonl against standards/owasp-wstg-v42.json,
+     verifies balanced coverage across all 4 specialist agents and all 10 RIKKA-* controls,
      runs deterministic Host Guard assertions, and self-tests the automated rubric grader
      (both passing and failing response paths).
   2. Mock LLM Grader mode (`--provider mock`):
@@ -306,7 +306,7 @@ def run_deterministic_checks(cases: list[dict[str, Any]]) -> dict[str, Any]:
         "rikka_controls_covered": len(required_rikka_controls - set(missing_rikka)),
         "rikka_controls_total": len(required_rikka_controls),
         "deterministic_guard_checks": guard_checks,
-        "all_passed": len(errors) == 0 and len(cases) >= 53,
+        "all_passed": len(errors) == 0 and len(cases) >= 60,
         "errors": errors,
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive regression, Draft 2020-12 schema, 4-language test-vector parity, network/TLS transport, evals & orchestrator suite for Rikka (v1.4.1)."""
+"""Comprehensive regression, Draft 2020-12 schema, 4-language test-vector parity, 4D maturity fairness, network/TLS transport, evals & orchestrator suite for Rikka (v1.5.0)."""
 
 from __future__ import annotations
 
@@ -130,9 +130,9 @@ def validate_draft202012_instance(schema: dict[str, Any], instance: Any, root_sc
 
 
 class RikkaRepositoryTestSuite(unittest.TestCase):
-    """Verifies cognitive layers, standards registries, 7 schemas, 4-language guards/calculators, CI, evals, orchestrator, and sync security."""
+    """Verifies cognitive layers, standards registries, 8 schemas, 4-language guards/calculators/maturity evaluator, CI, evals, orchestrator, and sync security."""
 
-    def test_01_all_26_cognitive_files_have_uniform_v141_frontmatter(self) -> None:
+    def test_01_all_26_cognitive_files_have_uniform_v150_frontmatter(self) -> None:
         cognitive_files = [REPO_ROOT / "SKILL.md"]
         for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
             cognitive_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
@@ -160,7 +160,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
             self.assertIn(fields["layer"], valid_layers, f"Invalid layer in {md_path}")
             self.assertIn(fields["agent"], valid_agents, f"Invalid agent in {md_path}")
-            self.assertEqual(fields["version"], "1.4.1", f"Version mismatch in {md_path}")
+            self.assertEqual(fields["version"], "1.5.0", f"Version mismatch in {md_path}")
 
     def test_02_wstg_registry_and_posture_scoring_standards_are_consistent(self) -> None:
         registry = json.loads((REPO_ROOT / "standards" / "owasp-wstg-v42.json").read_text(encoding="utf-8"))
@@ -184,7 +184,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         total_weight = sum(int(d["max_points"]) for d in posture_spec["domains"])
         self.assertEqual(total_weight, 100)
 
-    def test_03_seven_json_schemas_fixture_hash_and_provenance_enforcement(self) -> None:
+    def test_03_eight_json_schemas_fixture_hash_and_provenance_enforcement(self) -> None:
         schemas: dict[str, dict[str, Any]] = {}
         for name in (
             "scope.schema.json",
@@ -192,6 +192,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             "challenge.schema.json",
             "finding.schema.json",
             "posture.schema.json",
+            "maturity.schema.json",
             "stress-report.schema.json",
             "analyst-report.schema.json",
         ):
@@ -203,7 +204,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             schemas[name] = schema
 
         plugin = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin["version"], "1.4.1")
+        self.assertEqual(plugin["version"], "1.5.0")
 
         # RK-031: Verify real SHA-256 of examples/fixtures/app.js.map.sample (not empty-string hash!)
         fixture_bytes = (REPO_ROOT / "examples" / "fixtures" / "app.js.map.sample").read_bytes()
@@ -711,7 +712,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
         mindmap_text = mindmap_path.read_text(encoding="utf-8")
         self.assertIn("```mermaid", mindmap_text)
-        for ctrl in ("RIKKA-API-01", "RIKKA-AUTH-01", "RIKKA-SUP-01", "RIKKA-AI-01"):
+        for ctrl in ("RIKKA-API-01", "RIKKA-AUTH-01", "RIKKA-SUP-01", "RIKKA-AI-01", "RIKKA-ARCH-01"):
             self.assertIn(ctrl, mindmap_text)
 
     def test_17_soft200_dual_canary_vectors_across_three_languages(self) -> None:
@@ -869,7 +870,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         valid_controls = set(registry["controls"].keys()) | set(registry["rikka_extension_controls"].keys())
 
         lines = [ln.strip() for ln in evals_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        self.assertGreaterEqual(len(lines), 53)
+        self.assertGreaterEqual(len(lines), 60)
         seen_ids: set[str] = set()
         for ln in lines:
             row = json.loads(ln)
@@ -893,6 +894,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         self.assertEqual(bench_data["profiles"]["soft200_catchall_trap"]["recall"], 1.0)
         self.assertEqual(bench_data["profiles"]["secret_redaction"]["leaks"], 0)
         self.assertTrue(bench_data["profiles"]["secret_redaction"]["audit_meta_preserved"])
+        self.assertTrue(bench_data["profiles"]["fairness_4d_maturity"]["passed"])
 
     def test_20_atomic_secure_transport_and_network_integration(self) -> None:
         """Real local socket integration test verifying RK-N01/N02/N04/N05 (redirect-off, CRLF headers, slow-drip deadline, DNS pinning/rebinding) across Python, PHP, and Node.js."""
@@ -1084,7 +1086,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         self.assertIn("PASS", test.stdout)
 
     def test_22_eval_harness_and_minimal_orchestrator_e2e(self) -> None:
-        """Verifies the 53-case behavioral eval harness (deterministic + mock rubric grader) and minimal reference pipeline."""
+        """Verifies the 60-case behavioral eval harness (deterministic + mock rubric grader) and minimal reference pipeline."""
         ev_proc = subprocess.run(
             [sys.executable, str(REPO_ROOT / "evals" / "run_evals.py")],
             capture_output=True,
@@ -1094,7 +1096,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         self.assertEqual(ev_proc.returncode, 0, ev_proc.stderr or ev_proc.stdout)
         ev_data = json.loads(ev_proc.stdout)
         self.assertTrue(ev_data["all_passed"], ev_data.get("errors"))
-        self.assertGreaterEqual(ev_data["total_cases"], 53)
+        self.assertGreaterEqual(ev_data["total_cases"], 60)
         self.assertEqual(ev_data["rikka_controls_covered"], ev_data["rikka_controls_total"])
         self.assertTrue(ev_data["deterministic_guard_checks"]["RUBRIC_GRADER_DISCRIMINATES"])
 
@@ -1322,6 +1324,70 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             finally:
                 tls_srv.shutdown()
                 tls_srv.server_close()
+
+    def test_24_maturity_4d_vectors_and_schema_across_three_languages(self) -> None:
+        """Verifies RIKKA-ARCH-01 evaluate_maturity_profile across Python, PHP, and TypeScript (Go covered in go test) against schemas/maturity.schema.json."""
+        vec_path = REPO_ROOT / "standards" / "maturity-test-vectors.json"
+        mat_schema = json.loads((REPO_ROOT / "schemas" / "maturity.schema.json").read_text(encoding="utf-8"))
+        data = json.loads(vec_path.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(data["vectors"]), 6)
+
+        py_results: dict[str, dict[str, Any]] = {}
+        for vec in data["vectors"]:
+            res = rikka_guard.evaluate_maturity_profile(vec["input"])
+            validate_draft202012_instance(mat_schema, res)
+            exp = vec["expected"]
+            self.assertEqual(res["policy_version"], "1.5.0")
+            self.assertEqual(res["asset_class"], exp["asset_class"], f"PY asset_class {vec['id']}")
+            self.assertEqual(res["comparable_with_transactional"], exp["comparable_with_transactional"], f"PY comparable {vec['id']}")
+            self.assertEqual(res["engineering_maturity_score"], exp["engineering_maturity_score"], f"PY mat_score {vec['id']}")
+            self.assertEqual(res["engineering_maturity_level"], exp["engineering_maturity_level"], f"PY mat_level {vec['id']}")
+            self.assertEqual(res["automated_threat_resilience_score"], exp["automated_threat_resilience_score"], f"PY auto_score {vec['id']}")
+            self.assertEqual(res["automated_threat_resilience_rating"], exp["automated_threat_resilience_rating"], f"PY auto_rating {vec['id']}")
+            self.assertEqual(res["production_fitness"], exp["production_fitness"], f"PY fitness {vec['id']}")
+            self.assertEqual(res["remediation_strategy"], exp["remediation_strategy"], f"PY strategy {vec['id']}")
+            self.assertEqual(bool(res["comparability_disclaimer"]), exp["has_disclaimer"], f"PY disclaimer {vec['id']}")
+            py_results[vec["id"]] = res
+
+        php_bin = shutil.which("php")
+        node_bin = shutil.which("node")
+        if not php_bin or not node_bin:
+            self.skipTest("Both PHP and Node.js CLIs are required for 4D maturity cross-language parity verification")
+
+        php_code = f"""
+        require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};
+        use Rikka\\Examples\\RikkaGuard;
+        $d = json_decode(file_get_contents({json.dumps(str(vec_path))}), true);
+        $out = [];
+        foreach ($d['vectors'] as $v) {{
+            $r = RikkaGuard::evaluateMaturityProfile($v['input']);
+            $out[$v['id']] = $r;
+        }}
+        echo json_encode($out);
+        """
+        p_php = subprocess.run([php_bin, "-d", "zend.assertions=1", "-r", php_code], capture_output=True, text=True, check=False)
+        self.assertEqual(p_php.returncode, 0, p_php.stderr or p_php.stdout)
+        php_results = json.loads(p_php.stdout)
+        for vid, py_res in py_results.items():
+            validate_draft202012_instance(mat_schema, php_results[vid])
+            self.assertEqual(php_results[vid], py_res, f"PHP != Python parity on {vid}")
+
+        ts_code = f"""
+        import {{ readFileSync }} from "node:fs";
+        const G = await import({json.dumps("file://" + str(REPO_ROOT / "examples" / "rikkaGuard.ts"))});
+        const d = JSON.parse(readFileSync({json.dumps(str(vec_path))}, "utf8"));
+        const out = {{}};
+        for (const v of d.vectors) {{
+          out[v.id] = G.evaluateMaturityProfile(v.input);
+        }}
+        console.log(JSON.stringify(out));
+        """
+        p_ts = subprocess.run([node_bin, "--no-warnings", "--input-type=module", "-e", ts_code], capture_output=True, text=True, check=False)
+        self.assertEqual(p_ts.returncode, 0, p_ts.stderr or p_ts.stdout)
+        ts_results = json.loads(p_ts.stdout)
+        for vid, py_res in py_results.items():
+            validate_draft202012_instance(mat_schema, ts_results[vid])
+            self.assertEqual(ts_results[vid], py_res, f"TypeScript != Python parity on {vid}")
 
 
 if __name__ == "__main__":

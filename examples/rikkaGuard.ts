@@ -1,5 +1,5 @@
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.4.1) — TypeScript / Node.js.
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate, 4D Maturity Evaluator & Secure HTTP Transport for Rikka (v1.5.0) — TypeScript / Node.js.
  */
 
 import { createHash } from "node:crypto";
@@ -11,7 +11,7 @@ import { isIP } from "node:net";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const POLICY_VERSION = "1.4.1";
+export const POLICY_VERSION = "1.5.0";
 
 export type AgentKey = "stress" | "va" | "pentest" | "analyst";
 export type SafeHttpMethod = "GET" | "HEAD" | "OPTIONS";
@@ -1249,5 +1249,338 @@ export function exportSarif(
         results,
       },
     ],
+  };
+}
+
+export type AssetClass = "C0" | "C1" | "C2" | "C3";
+export type EngineeringMaturityLevel = "L0" | "L1" | "L2" | "L3";
+export type AutomatedThreatRating = "critical_exposure" | "vulnerable" | "defended" | "resilient";
+export type ProductionFitness =
+  | "non_production_prototype"
+  | "static_non_transactional"
+  | "basic_operational"
+  | "corporate_production"
+  | "enterprise_critical_ready";
+export type RemediationStrategy =
+  | "rebuild_or_decommission"
+  | "refactor_and_harden"
+  | "patch_and_harden"
+  | "maintain_and_monitor";
+
+export interface MaturityResult {
+  policy_version: string;
+  control_id: "RIKKA-ARCH-01";
+  asset_class: AssetClass;
+  asset_class_label: string;
+  comparable_with_transactional: boolean;
+  engineering_maturity_score: number;
+  engineering_maturity_level: EngineeringMaturityLevel;
+  engineering_maturity_pillars: {
+    architecture_code_hygiene: number;
+    identity_access_engineering: number;
+    active_defense_integrity: number;
+    supply_chain_lifecycle: number;
+  };
+  automated_threat_resilience_score: number;
+  automated_threat_resilience_rating: AutomatedThreatRating;
+  automated_threat_pillars: {
+    zero_one_shot_exposure: number;
+    anti_automation_controls: number;
+    blast_radius_containment: number;
+    crypto_supply_chain_readiness: number;
+  };
+  production_fitness: ProductionFitness;
+  remediation_strategy: RemediationStrategy;
+  remediation_rationale: string;
+  anti_patterns_detected: string[];
+  positive_controls_verified: string[];
+  comparability_disclaimer: string | null;
+}
+
+const MATURITY_ASSET_LABELS: Record<AssetClass, string> = {
+  C0: "Static / Primitive Surface",
+  C1: "Simple / Single-Role Utility (ASVS L1)",
+  C2: "Standard Business Application (ASVS L2)",
+  C3: "Enterprise / Mission-Critical Core (ASVS L3)",
+};
+
+const MATURITY_POSITIVE_KEYS: readonly string[] = [
+  "modern_supported_framework",
+  "orm_or_prepared_statements",
+  "structured_validation_layer",
+  "zero_hardcoded_secrets_or_debug",
+  "output_escaping_and_safe_sinks",
+  "auth_enforced_on_protected_routes",
+  "session_rotation_and_cookie_flags",
+  "multi_role_rbac_policy_verified",
+  "sso_oauth_pkce_or_mfa_passkey",
+  "active_rate_limiting_verified",
+  "csrf_protection_verified",
+  "waf_ips_or_strict_proxy_trust",
+  "upload_boundary_validated",
+  "audit_log_and_tx_integrity",
+  "supported_runtime_and_framework",
+  "supported_database_and_cache",
+  "managed_lockfile_sbom",
+  "zero_unpatched_kev_or_critical_cve",
+];
+
+function clampInt(val: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, val));
+}
+
+export function evaluateMaturityProfile(signals: Record<string, unknown>): MaturityResult {
+  const b = (k: string): boolean => Boolean(signals[k]);
+  const i = (k: string): number => {
+    const v = signals[k];
+    if (typeof v === "boolean") return v ? 1 : 0;
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
+  };
+
+  const targetType = String(signals.target_type ?? "web_app").trim().toLowerCase();
+  const filesScanned = i("files_scanned");
+  const endpointsCount = i("endpoints_count");
+  const hasDatabase = b("has_database");
+  const hasAuth = b("has_auth");
+  const hasMultiRole = b("has_multi_role");
+  const hasExternal = b("has_external_integrations");
+  const modernFw = b("modern_supported_framework");
+
+  const apSet = new Set<string>();
+  const rawAp = signals.anti_patterns;
+  if (Array.isArray(rawAp)) {
+    for (const item of rawAp) {
+      const tok = String(item ?? "").trim();
+      if (tok.length >= 2) apSet.add(tok.slice(0, 120));
+    }
+  }
+  const apSorted = [...apSet].sort();
+
+  let assetClass: AssetClass;
+  if (
+    targetType === "static" ||
+    targetType === "domain_dns" ||
+    (!hasAuth && !hasDatabase && !modernFw && filesScanned <= 15)
+  ) {
+    assetClass = "C0";
+  } else if ((filesScanned >= 400 || endpointsCount >= 20) && hasMultiRole && hasExternal) {
+    assetClass = "C3";
+  } else if (filesScanned > 150 || endpointsCount >= 12 || hasMultiRole || hasExternal) {
+    assetClass = "C2";
+  } else {
+    assetClass = "C1";
+  }
+
+  const comparable = assetClass !== "C0";
+
+  const arch = clampInt(
+    (modernFw ? 6 : 0) +
+      (b("orm_or_prepared_statements") ? 6 : 0) +
+      (b("structured_validation_layer") ? 5 : 0) +
+      (b("zero_hardcoded_secrets_or_debug") ? 4 : 0) +
+      (b("output_escaping_and_safe_sinks") ? 4 : 0) -
+      (apSet.has("framework_misuse_antipattern") ? 4 : 0) -
+      (apSet.has("systemic_sqli_or_dangerous_sinks") ? 8 : 0) -
+      (apSet.has("webroot_tunnel_or_webshell") ? 10 : 0) -
+      (apSet.has("hardcoded_secrets") ? 6 : 0),
+    0,
+    25,
+  );
+
+  const iam = clampInt(
+    (b("auth_enforced_on_protected_routes") ? 6 : 0) +
+      (b("session_rotation_and_cookie_flags") ? 5 : 0) +
+      (b("multi_role_rbac_policy_verified") ? 7 : 0) +
+      (b("sso_oauth_pkce_or_mfa_passkey") ? 7 : 0) -
+      (apSet.has("rbac_or_bfla_bypass") ? 12 : 0) -
+      (apSet.has("weak_password_hashing") ? 6 : 0) -
+      (apSet.has("session_fixation") ? 5 : 0),
+    0,
+    25,
+  );
+
+  const defense = clampInt(
+    (b("active_rate_limiting_verified") ? 7 : 0) +
+      (b("csrf_protection_verified") ? 5 : 0) +
+      (b("waf_ips_or_strict_proxy_trust") ? 5 : 0) +
+      (b("upload_boundary_validated") ? 4 : 0) +
+      (b("audit_log_and_tx_integrity") ? 4 : 0) -
+      (apSet.has("error_or_stack_trace_leak") ? 5 : 0) -
+      (apSet.has("host_header_poisoning") ? 4 : 0) -
+      (apSet.has("writable_upload_or_unrestricted_upload") ? 7 : 0),
+    0,
+    25,
+  );
+
+  const supplyChain = clampInt(
+    (b("supported_runtime_and_framework") ? 8 : 0) +
+      (b("supported_database_and_cache") ? 5 : 0) +
+      (b("managed_lockfile_sbom") ? 6 : 0) +
+      (b("zero_unpatched_kev_or_critical_cve") ? 6 : 0) -
+      (apSet.has("eol_runtime_or_framework") ? 10 : 0) -
+      (apSet.has("eol_database") ? 5 : 0) -
+      (apSet.has("unpatched_kev_or_critical_cve") ? 10 : 0) -
+      (apSet.has("vendored_legacy_libs_without_pm") ? 4 : 0),
+    0,
+    25,
+  );
+
+  const maturityScore = arch + iam + defense + supplyChain;
+  const l3Blocked =
+    apSet.has("eol_runtime_or_framework") ||
+    apSet.has("rbac_or_bfla_bypass") ||
+    apSet.has("webroot_tunnel_or_webshell") ||
+    apSet.has("systemic_sqli_or_dangerous_sinks");
+
+  let maturityLevel: EngineeringMaturityLevel;
+  if (maturityScore >= 80 && !l3Blocked) {
+    maturityLevel = "L3";
+  } else if (maturityScore >= 60) {
+    maturityLevel = "L2";
+  } else if (maturityScore >= 35) {
+    maturityLevel = "L1";
+  } else {
+    maturityLevel = "L0";
+  }
+
+  const oneShotVectors = i("one_shot_compromise_vectors");
+  const zeroOneShot =
+    oneShotVectors === 0 &&
+    !apSet.has("webroot_tunnel_or_webshell") &&
+    !apSet.has("unpatched_kev_or_critical_cve")
+      ? 25
+      : 0;
+
+  const antiAuto = clampInt(
+    (b("active_rate_limiting_verified") ? 10 : 0) +
+      (b("waf_ips_or_strict_proxy_trust") ? 8 : 0) +
+      (!apSet.has("error_or_stack_trace_leak") ? 7 : 0),
+    0,
+    25,
+  );
+
+  const blastRadius =
+    assetClass === "C0"
+      ? clampInt(
+          (b("stress_stable_under_load") ? 8 : 0) +
+            (b("cache_control_no_store_verified") ? 5 : 0),
+          0,
+          25,
+        )
+      : clampInt(
+          (b("auth_enforced_on_protected_routes") && !apSet.has("rbac_or_bfla_bypass") ? 8 : 0) +
+            (b("session_rotation_and_cookie_flags") && !apSet.has("session_fixation") ? 6 : 0) +
+            (b("cache_control_no_store_verified") ? 5 : 0) +
+            (b("stress_stable_under_load") ? 6 : 0),
+          0,
+          25,
+        );
+
+  const cryptoSc = clampInt(
+    (b("tls_and_dns_hardened") ? 8 : 0) +
+      (b("supported_runtime_and_framework") && !apSet.has("eol_runtime_or_framework") ? 7 : 0) +
+      (b("supported_database_and_cache") && !apSet.has("eol_database") ? 5 : 0) +
+      (b("zero_unpatched_kev_or_critical_cve") && !apSet.has("unpatched_kev_or_critical_cve") ? 5 : 0),
+    0,
+    25,
+  );
+
+  const autoScore = zeroOneShot + antiAuto + blastRadius + cryptoSc;
+  let autoRating: AutomatedThreatRating;
+  if (zeroOneShot === 0 || autoScore < 35) {
+    autoRating = "critical_exposure";
+  } else if (autoScore >= 80) {
+    autoRating = "resilient";
+  } else if (autoScore >= 60) {
+    autoRating = "defended";
+  } else {
+    autoRating = "vulnerable";
+  }
+
+  const crit = i("critical_findings");
+  const high = i("high_findings");
+  const med = i("medium_findings");
+  const sqliFiles = i("systemic_sqli_files");
+
+  const hasBankruptcy =
+    (apSet.has("eol_runtime_or_framework") &&
+      (sqliFiles >= 10 || crit >= 3 || apSet.has("webroot_tunnel_or_webshell"))) ||
+    (sqliFiles >= 25 && !modernFw);
+
+  let strategy: RemediationStrategy;
+  let rationale: string;
+  if (hasBankruptcy) {
+    strategy = "rebuild_or_decommission";
+    rationale = `Systemic architectural bankruptcy detected (${sqliFiles} vulnerable SQLi files, ${crit} critical findings, EOL/unsupported core stack). Incremental patching is uneconomical; plan controlled decommission or ground-up rebuild on a supported stack.`;
+  } else if (
+    crit > 0 ||
+    oneShotVectors > 0 ||
+    apSet.has("rbac_or_bfla_bypass") ||
+    sqliFiles >= 3 ||
+    ((assetClass === "C2" || assetClass === "C3") && (maturityLevel === "L0" || maturityLevel === "L1"))
+  ) {
+    strategy = "refactor_and_harden";
+    rationale = `Structural security gaps detected in ${assetClass} asset (Maturity ${maturityLevel} ${maturityScore}/100, ${crit} critical findings, ${oneShotVectors} one-shot vectors). Refactor authentication, query binding, and framework guards before production exposure.`;
+  } else if (high > 0 || med > 0 || apSorted.length > 0) {
+    strategy = "patch_and_harden";
+    rationale = `Core architecture is viable for ${assetClass} (${maturityLevel} ${maturityScore}/100), but ${high} high, ${med} medium findings, and ${apSorted.length} anti-patterns require targeted configuration hardening and dependency remediation.`;
+  } else {
+    strategy = "maintain_and_monitor";
+    rationale = `Zero unresolved critical/high/medium findings or anti-patterns in ${assetClass} asset (Maturity ${maturityLevel} ${maturityScore}/100, Automated-Threat ${autoScore}/100). Maintain continuous monitoring, dependency updates, and periodic re-verification.`;
+  }
+
+  let fitness: ProductionFitness;
+  if (assetClass === "C0" && crit === 0 && high === 0 && apSorted.length === 0) {
+    fitness = "static_non_transactional";
+  } else if (maturityLevel === "L0" || crit > 0 || oneShotVectors > 0 || hasBankruptcy) {
+    fitness = "non_production_prototype";
+  } else if (maturityLevel === "L3" && high === 0 && (autoRating === "resilient" || autoRating === "defended")) {
+    fitness = "enterprise_critical_ready";
+  } else if ((maturityLevel === "L2" || maturityLevel === "L3") && high === 0) {
+    fitness = "corporate_production";
+  } else {
+    fitness = "basic_operational";
+  }
+
+  let disclaimer: string | null = null;
+  if (assetClass === "C0") {
+    disclaimer =
+      "Asset Class C0 (Static / Primitive Surface): contains no verified authentication, session state, or transactional database layer. Do NOT compare its Vulnerability Hygiene grade directly against dynamic transactional applications (C1-C3).";
+  } else if (assetClass === "C1") {
+    disclaimer =
+      "Asset Class C1 (Simple / Single-Role Utility): smaller attack surface and lower architectural complexity than C2/C3 enterprise applications. Compare scores alongside Engineering Maturity and Asset Complexity Class.";
+  }
+
+  const positiveControls = MATURITY_POSITIVE_KEYS.filter((k) => b(k)).sort();
+
+  return {
+    policy_version: POLICY_VERSION,
+    control_id: "RIKKA-ARCH-01",
+    asset_class: assetClass,
+    asset_class_label: MATURITY_ASSET_LABELS[assetClass],
+    comparable_with_transactional: comparable,
+    engineering_maturity_score: maturityScore,
+    engineering_maturity_level: maturityLevel,
+    engineering_maturity_pillars: {
+      architecture_code_hygiene: arch,
+      identity_access_engineering: iam,
+      active_defense_integrity: defense,
+      supply_chain_lifecycle: supplyChain,
+    },
+    automated_threat_resilience_score: autoScore,
+    automated_threat_resilience_rating: autoRating,
+    automated_threat_pillars: {
+      zero_one_shot_exposure: zeroOneShot,
+      anti_automation_controls: antiAuto,
+      blast_radius_containment: blastRadius,
+      crypto_supply_chain_readiness: cryptoSc,
+    },
+    production_fitness: fitness,
+    remediation_strategy: strategy,
+    remediation_rationale: rationale,
+    anti_patterns_detected: apSorted,
+    positive_controls_verified: positiveControls,
+    comparability_disclaimer: disclaimer,
   };
 }

@@ -577,3 +577,57 @@ func TestAtomicSecureTransportTLSSNIAndHostnameMismatch(t *testing.T) {
 		t.Fatal("Go TLS transport MUST reject certificate hostname mismatch for tls-wrong.rikka.test")
 	}
 }
+
+func TestMaturityVectorsParity(t *testing.T) {
+	root := repoRoot(t)
+	raw, err := os.ReadFile(filepath.Join(root, "standards", "maturity-test-vectors.json"))
+	if err != nil {
+		t.Fatalf("read maturity-test-vectors.json: %v", err)
+	}
+	var doc struct {
+		Version string `json:"version"`
+		Vectors []struct {
+			ID       string          `json:"id"`
+			Input    MaturitySignals `json:"input"`
+			Expected struct {
+				AssetClass                      string `json:"asset_class"`
+				ComparableWithTransactional     bool   `json:"comparable_with_transactional"`
+				EngineeringMaturityScore        int    `json:"engineering_maturity_score"`
+				EngineeringMaturityLevel        string `json:"engineering_maturity_level"`
+				AutomatedThreatResilienceScore  int    `json:"automated_threat_resilience_score"`
+				AutomatedThreatResilienceRating string `json:"automated_threat_resilience_rating"`
+				ProductionFitness               string `json:"production_fitness"`
+				RemediationStrategy             string `json:"remediation_strategy"`
+				HasDisclaimer                   bool   `json:"has_disclaimer"`
+			} `json:"expected"`
+		} `json:"vectors"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("parse maturity-test-vectors.json: %v", err)
+	}
+	if len(doc.Vectors) < 6 {
+		t.Fatalf("expected >= 6 maturity vectors, got %d", len(doc.Vectors))
+	}
+	for _, vec := range doc.Vectors {
+		got := EvaluateMaturityProfile(vec.Input)
+		if got.PolicyVersion != PolicyVersion || got.ControlID != "RIKKA-ARCH-01" {
+			t.Fatalf("%s: bad header policy=%s control=%s", vec.ID, got.PolicyVersion, got.ControlID)
+		}
+		if got.AssetClass != vec.Expected.AssetClass || got.ComparableWithTransactional != vec.Expected.ComparableWithTransactional {
+			t.Fatalf("%s: asset_class=%s comparable=%v, want %s/%v", vec.ID, got.AssetClass, got.ComparableWithTransactional, vec.Expected.AssetClass, vec.Expected.ComparableWithTransactional)
+		}
+		if got.EngineeringMaturityScore != vec.Expected.EngineeringMaturityScore || got.EngineeringMaturityLevel != vec.Expected.EngineeringMaturityLevel {
+			t.Fatalf("%s: maturity=%d/%s, want %d/%s", vec.ID, got.EngineeringMaturityScore, got.EngineeringMaturityLevel, vec.Expected.EngineeringMaturityScore, vec.Expected.EngineeringMaturityLevel)
+		}
+		if got.AutomatedThreatResilienceScore != vec.Expected.AutomatedThreatResilienceScore || got.AutomatedThreatResilienceRating != vec.Expected.AutomatedThreatResilienceRating {
+			t.Fatalf("%s: auto=%d/%s, want %d/%s", vec.ID, got.AutomatedThreatResilienceScore, got.AutomatedThreatResilienceRating, vec.Expected.AutomatedThreatResilienceScore, vec.Expected.AutomatedThreatResilienceRating)
+		}
+		if got.ProductionFitness != vec.Expected.ProductionFitness || got.RemediationStrategy != vec.Expected.RemediationStrategy {
+			t.Fatalf("%s: fitness=%s strategy=%s, want %s/%s", vec.ID, got.ProductionFitness, got.RemediationStrategy, vec.Expected.ProductionFitness, vec.Expected.RemediationStrategy)
+		}
+		hasDisc := got.ComparabilityDisclaimer != nil && len(*got.ComparabilityDisclaimer) > 10
+		if hasDisc != vec.Expected.HasDisclaimer {
+			t.Fatalf("%s: has_disclaimer=%v, want %v", vec.ID, hasDisc, vec.Expected.HasDisclaimer)
+		}
+	}
+}

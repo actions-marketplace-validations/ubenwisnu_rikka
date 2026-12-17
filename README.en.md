@@ -12,16 +12,16 @@
   <a href="#evals-orchestrator--benchmarks">Evals &amp; Orchestrator</a> &nbsp;·&nbsp;
   <a href="examples/case-study-walkthrough.md">Case Study</a> &nbsp;·&nbsp;
   <a href="MINDMAP.md">Mindmap</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v1.4.1</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">v1.5.0</a> &nbsp;·&nbsp;
   <a href="README.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml"><img src="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml/badge.svg" alt="CI Validation"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-228AD6.svg?style=flat-square" alt="MIT License"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.4.1-EC1B7C.svg?style=flat-square" alt="Release v1.4.1"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.5.0-EC1B7C.svg?style=flat-square" alt="Release v1.5.0"></a>
   <a href="#4-language-deterministic-host-guards"><img src="https://img.shields.io/badge/host_guards-Python%20%7C%20PHP%20%7C%20TS%20%7C%20Go-7B2CBF.svg?style=flat-square" alt="4-Language Host Guards"></a>
-  <a href="evals/cases.jsonl"><img src="https://img.shields.io/badge/evals-53_scenarios-228AD6.svg?style=flat-square" alt="53 Eval Scenarios"></a>
+  <a href="evals/cases.jsonl"><img src="https://img.shields.io/badge/evals-60_scenarios-228AD6.svg?style=flat-square" alt="60 Eval Scenarios"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/posture-non--destructive-0D9488.svg?style=flat-square" alt="Non-Destructive Posture"></a>
 </p>
 
@@ -31,9 +31,10 @@
 
 Rikka separates security reasoning into **6 cognitive layers** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`) across **4 specialist agents**—load & capacity testing (`stress`), vulnerability assessment (`va`), authorized safe penetration testing (`pentest`), and executive governance synthesis (`analyst`)—paired with:
 
-- **7 JSON Schema Draft 2020-12 Contracts** (`schemas/`, including machine-checked RoE `scope.schema.json` and mandatory SHA-256 `evidenceProvenance` on confirmed/verified findings).
-- **4-Language Deterministic Host Guards & Atomic Secure HTTP Transports** in **Python, PHP, TypeScript, and Go** (`examples/`), verified against shared cross-language test vectors (`standards/*-test-vectors.json`) and real local HTTP socket integration tests.
-- **53-Scenario Behavioral Evaluation Corpus & Automated Rubric Grader** (`evals/cases.jsonl`, `evals/run_evals.py`) plus a **zero-dependency Reference Collector & Optional LLM Pipeline** (`examples/minimal_orchestrator.py`).
+- **8 JSON Schema Draft 2020-12 Contracts** (`schemas/`, including machine-checked RoE `scope.schema.json`, `RIKKA-ARCH-01` 4D `maturity.schema.json`, and mandatory SHA-256 `evidenceProvenance` on confirmed/verified findings).
+- **4-Dimensional Fair Security Evaluation Model (`RIKKA-ARCH-01`)**: Objective **Asset Complexity Class (`C0`–`C3`)**, Dual-Axis **Vulnerability Hygiene (`N/A != 100%`) × Engineering Maturity (`L0`–`L3`)** with anti-pattern penalties for framework misuse, **Automated-Threat Resilience (`critical_exposure`–`resilient`)**, and deterministic **Production Fitness & Rebuild-vs-Patch Verdict**—zero monetary speculation and zero brand bias.
+- **4-Language Deterministic Host Guards, 4D Maturity Evaluators & Atomic Secure HTTP Transports** in **Python, PHP, TypeScript, and Go** (`examples/`), verified against shared cross-language test vectors (`standards/*-test-vectors.json`) and real local HTTP/HTTPS socket integration tests.
+- **60-Scenario Behavioral Evaluation Corpus & Automated Rubric Grader** (`evals/cases.jsonl`, `evals/run_evals.py`) plus a **zero-dependency Reference Collector & Optional LLM Pipeline** (`examples/minimal_orchestrator.py`).
 
 > **Core security invariant:** AI reasons over hypotheses, filters noise, and translates risk into business impact—while **every critical enforcement boundary (RoE scope gate, DNS-pinned non-redirecting HTTP transport, SSRF/NAT64 blocking, secret redaction, Dual-Canary Anti-Soft-200, SHA-256 provenance, and 6-domain posture scoring) is enforced deterministically in host code**.
 
@@ -54,7 +55,7 @@ npx skills add ubenwisnu/rikka
 # 4. Run the zero-dependency End-to-End Reference Orchestrator against its built-in mock server
 python3 examples/minimal_orchestrator.py --self-test
 
-# 5. Run the 53-case behavioral evaluation harness & rubric grader (deterministic CI, offline mock, or live LLM)
+# 5. Run the 60-case behavioral evaluation harness & rubric grader (deterministic CI, offline mock, or live LLM)
 python3 evals/run_evals.py && python3 evals/run_evals.py --provider mock
 ```
 

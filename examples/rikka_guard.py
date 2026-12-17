@@ -1,4 +1,4 @@
-"""Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate & Secure HTTP Transport for Rikka (v1.4.1)."""
+"""Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate, 4D Maturity Evaluator & Secure HTTP Transport for Rikka (v1.5.0)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import unquote, urlsplit
 
-POLICY_VERSION: str = "1.4.1"
+POLICY_VERSION: str = "1.5.0"
 
 ALLOWED_AGENTS: tuple[str, ...] = ("stress", "va", "pentest", "analyst")
 ALLOWED_METHODS: tuple[str, ...] = ("GET", "HEAD", "OPTIONS")
@@ -1167,4 +1167,310 @@ def export_sarif(
                 "results": results,
             }
         ],
+    }
+
+
+_MATURITY_ASSET_LABELS: dict[str, str] = {
+    "C0": "Static / Primitive Surface",
+    "C1": "Simple / Single-Role Utility (ASVS L1)",
+    "C2": "Standard Business Application (ASVS L2)",
+    "C3": "Enterprise / Mission-Critical Core (ASVS L3)",
+}
+
+_MATURITY_POSITIVE_KEYS: tuple[str, ...] = (
+    "modern_supported_framework",
+    "orm_or_prepared_statements",
+    "structured_validation_layer",
+    "zero_hardcoded_secrets_or_debug",
+    "output_escaping_and_safe_sinks",
+    "auth_enforced_on_protected_routes",
+    "session_rotation_and_cookie_flags",
+    "multi_role_rbac_policy_verified",
+    "sso_oauth_pkce_or_mfa_passkey",
+    "active_rate_limiting_verified",
+    "csrf_protection_verified",
+    "waf_ips_or_strict_proxy_trust",
+    "upload_boundary_validated",
+    "audit_log_and_tx_integrity",
+    "supported_runtime_and_framework",
+    "supported_database_and_cache",
+    "managed_lockfile_sbom",
+    "zero_unpatched_kev_or_critical_cve",
+)
+
+_L3_BLOCKING_ANTIPATTERNS: frozenset[str] = frozenset({
+    "eol_runtime_or_framework",
+    "rbac_or_bfla_bypass",
+    "webroot_tunnel_or_webshell",
+    "systemic_sqli_or_dangerous_sinks",
+})
+
+
+def _clamp_int(val: int, lo: int, hi: int) -> int:
+    return max(lo, min(hi, val))
+
+
+def evaluate_maturity_profile(signals: Mapping[str, Any]) -> dict[str, Any]:
+    """Deterministically evaluate RIKKA-ARCH-01 4-Dimensional Fair Security Profile (C0-C3, L0-L3, Automated-Threat Resilience & Verdict)."""
+    def _b(key: str) -> bool:
+        return bool(signals.get(key, False))
+
+    def _i(key: str) -> int:
+        v = signals.get(key, 0)
+        if isinstance(v, bool):
+            return int(v)
+        try:
+            return max(0, int(v))
+        except (TypeError, ValueError):
+            return 0
+
+    target_type = str(signals.get("target_type") or "web_app").strip().lower()
+    files_scanned = _i("files_scanned")
+    endpoints_count = _i("endpoints_count")
+    has_database = _b("has_database")
+    has_auth = _b("has_auth")
+    has_multi_role = _b("has_multi_role")
+    has_external = _b("has_external_integrations")
+    modern_fw = _b("modern_supported_framework")
+
+    raw_ap = signals.get("anti_patterns") or []
+    ap_set: set[str] = set()
+    if isinstance(raw_ap, (list, tuple, set, frozenset)):
+        for item in raw_ap:
+            tok = str(item).strip()
+            if len(tok) >= 2:
+                ap_set.add(tok[:120])
+    ap_sorted = sorted(ap_set)
+
+    # Dimension 1: Asset Complexity Class (C0-C3)
+    if target_type in ("static", "domain_dns") or (
+        not has_auth and not has_database and not modern_fw and files_scanned <= 15
+    ):
+        asset_class = "C0"
+    elif (files_scanned >= 400 or endpoints_count >= 20) and has_multi_role and has_external:
+        asset_class = "C3"
+    elif files_scanned > 150 or endpoints_count >= 12 or has_multi_role or has_external:
+        asset_class = "C2"
+    else:
+        asset_class = "C1"
+
+    comparable = asset_class != "C0"
+
+    # Dimension 2: Security Engineering Maturity (4 pillars x max 25)
+    arch = (
+        (6 if modern_fw else 0)
+        + (6 if _b("orm_or_prepared_statements") else 0)
+        + (5 if _b("structured_validation_layer") else 0)
+        + (4 if _b("zero_hardcoded_secrets_or_debug") else 0)
+        + (4 if _b("output_escaping_and_safe_sinks") else 0)
+        - (4 if "framework_misuse_antipattern" in ap_set else 0)
+        - (8 if "systemic_sqli_or_dangerous_sinks" in ap_set else 0)
+        - (10 if "webroot_tunnel_or_webshell" in ap_set else 0)
+        - (6 if "hardcoded_secrets" in ap_set else 0)
+    )
+    arch = _clamp_int(arch, 0, 25)
+
+    iam = (
+        (6 if _b("auth_enforced_on_protected_routes") else 0)
+        + (5 if _b("session_rotation_and_cookie_flags") else 0)
+        + (7 if _b("multi_role_rbac_policy_verified") else 0)
+        + (7 if _b("sso_oauth_pkce_or_mfa_passkey") else 0)
+        - (12 if "rbac_or_bfla_bypass" in ap_set else 0)
+        - (6 if "weak_password_hashing" in ap_set else 0)
+        - (5 if "session_fixation" in ap_set else 0)
+    )
+    iam = _clamp_int(iam, 0, 25)
+
+    defense = (
+        (7 if _b("active_rate_limiting_verified") else 0)
+        + (5 if _b("csrf_protection_verified") else 0)
+        + (5 if _b("waf_ips_or_strict_proxy_trust") else 0)
+        + (4 if _b("upload_boundary_validated") else 0)
+        + (4 if _b("audit_log_and_tx_integrity") else 0)
+        - (5 if "error_or_stack_trace_leak" in ap_set else 0)
+        - (4 if "host_header_poisoning" in ap_set else 0)
+        - (7 if "writable_upload_or_unrestricted_upload" in ap_set else 0)
+    )
+    defense = _clamp_int(defense, 0, 25)
+
+    supply_chain = (
+        (8 if _b("supported_runtime_and_framework") else 0)
+        + (5 if _b("supported_database_and_cache") else 0)
+        + (6 if _b("managed_lockfile_sbom") else 0)
+        + (6 if _b("zero_unpatched_kev_or_critical_cve") else 0)
+        - (10 if "eol_runtime_or_framework" in ap_set else 0)
+        - (5 if "eol_database" in ap_set else 0)
+        - (10 if "unpatched_kev_or_critical_cve" in ap_set else 0)
+        - (4 if "vendored_legacy_libs_without_pm" in ap_set else 0)
+    )
+    supply_chain = _clamp_int(supply_chain, 0, 25)
+
+    maturity_score = arch + iam + defense + supply_chain
+    if maturity_score >= 80 and ap_set.isdisjoint(_L3_BLOCKING_ANTIPATTERNS):
+        maturity_level = "L3"
+    elif maturity_score >= 60:
+        maturity_level = "L2"
+    elif maturity_score >= 35:
+        maturity_level = "L1"
+    else:
+        maturity_level = "L0"
+
+    # Dimension 3: Automated-Threat Resilience (4 pillars x max 25)
+    one_shot_vectors = _i("one_shot_compromise_vectors")
+    zero_one_shot = (
+        25
+        if (
+            one_shot_vectors == 0
+            and "webroot_tunnel_or_webshell" not in ap_set
+            and "unpatched_kev_or_critical_cve" not in ap_set
+        )
+        else 0
+    )
+
+    anti_auto = _clamp_int(
+        (10 if _b("active_rate_limiting_verified") else 0)
+        + (8 if _b("waf_ips_or_strict_proxy_trust") else 0)
+        + (7 if "error_or_stack_trace_leak" not in ap_set else 0),
+        0,
+        25,
+    )
+
+    if asset_class == "C0":
+        blast_radius = _clamp_int(
+            (8 if _b("stress_stable_under_load") else 0)
+            + (5 if _b("cache_control_no_store_verified") else 0),
+            0,
+            25,
+        )
+    else:
+        blast_radius = _clamp_int(
+            (8 if (_b("auth_enforced_on_protected_routes") and "rbac_or_bfla_bypass" not in ap_set) else 0)
+            + (6 if (_b("session_rotation_and_cookie_flags") and "session_fixation" not in ap_set) else 0)
+            + (5 if _b("cache_control_no_store_verified") else 0)
+            + (6 if _b("stress_stable_under_load") else 0),
+            0,
+            25,
+        )
+
+    crypto_sc = _clamp_int(
+        (8 if _b("tls_and_dns_hardened") else 0)
+        + (7 if (_b("supported_runtime_and_framework") and "eol_runtime_or_framework" not in ap_set) else 0)
+        + (5 if (_b("supported_database_and_cache") and "eol_database" not in ap_set) else 0)
+        + (5 if (_b("zero_unpatched_kev_or_critical_cve") and "unpatched_kev_or_critical_cve" not in ap_set) else 0),
+        0,
+        25,
+    )
+
+    auto_score = zero_one_shot + anti_auto + blast_radius + crypto_sc
+    if zero_one_shot == 0 or auto_score < 35:
+        auto_rating = "critical_exposure"
+    elif auto_score >= 80:
+        auto_rating = "resilient"
+    elif auto_score >= 60:
+        auto_rating = "defended"
+    else:
+        auto_rating = "vulnerable"
+
+    # Dimension 4: Objective Production Fitness & Remediation Strategy
+    crit = _i("critical_findings")
+    high = _i("high_findings")
+    med = _i("medium_findings")
+    sqli_files = _i("systemic_sqli_files")
+
+    has_bankruptcy = (
+        "eol_runtime_or_framework" in ap_set
+        and (sqli_files >= 10 or crit >= 3 or "webroot_tunnel_or_webshell" in ap_set)
+    ) or (sqli_files >= 25 and not modern_fw)
+
+    if has_bankruptcy:
+        strategy = "rebuild_or_decommission"
+        rationale = (
+            f"Systemic architectural bankruptcy detected ({sqli_files} vulnerable SQLi files, "
+            f"{crit} critical findings, EOL/unsupported core stack). Incremental patching is uneconomical; "
+            f"plan controlled decommission or ground-up rebuild on a supported stack."
+        )
+    elif (
+        crit > 0
+        or one_shot_vectors > 0
+        or "rbac_or_bfla_bypass" in ap_set
+        or sqli_files >= 3
+        or (asset_class in ("C2", "C3") and maturity_level in ("L0", "L1"))
+    ):
+        strategy = "refactor_and_harden"
+        rationale = (
+            f"Structural security gaps detected in {asset_class} asset (Maturity {maturity_level} "
+            f"{maturity_score}/100, {crit} critical findings, {one_shot_vectors} one-shot vectors). "
+            f"Refactor authentication, query binding, and framework guards before production exposure."
+        )
+    elif high > 0 or med > 0 or len(ap_sorted) > 0:
+        strategy = "patch_and_harden"
+        rationale = (
+            f"Core architecture is viable for {asset_class} ({maturity_level} {maturity_score}/100), "
+            f"but {high} high, {med} medium findings, and {len(ap_sorted)} anti-patterns require "
+            f"targeted configuration hardening and dependency remediation."
+        )
+    else:
+        strategy = "maintain_and_monitor"
+        rationale = (
+            f"Zero unresolved critical/high/medium findings or anti-patterns in {asset_class} asset "
+            f"(Maturity {maturity_level} {maturity_score}/100, Automated-Threat {auto_score}/100). "
+            f"Maintain continuous monitoring, dependency updates, and periodic re-verification."
+        )
+
+    if asset_class == "C0" and crit == 0 and high == 0 and len(ap_sorted) == 0:
+        fitness = "static_non_transactional"
+    elif maturity_level == "L0" or crit > 0 or one_shot_vectors > 0 or has_bankruptcy:
+        fitness = "non_production_prototype"
+    elif maturity_level == "L3" and high == 0 and auto_rating in ("resilient", "defended"):
+        fitness = "enterprise_critical_ready"
+    elif maturity_level in ("L2", "L3") and high == 0:
+        fitness = "corporate_production"
+    else:
+        fitness = "basic_operational"
+
+    if asset_class == "C0":
+        disclaimer: str | None = (
+            "Asset Class C0 (Static / Primitive Surface): contains no verified authentication, "
+            "session state, or transactional database layer. Do NOT compare its Vulnerability Hygiene "
+            "grade directly against dynamic transactional applications (C1-C3)."
+        )
+    elif asset_class == "C1":
+        disclaimer = (
+            "Asset Class C1 (Simple / Single-Role Utility): smaller attack surface and lower "
+            "architectural complexity than C2/C3 enterprise applications. Compare scores alongside "
+            "Engineering Maturity and Asset Complexity Class."
+        )
+    else:
+        disclaimer = None
+
+    positive_controls = sorted(k for k in _MATURITY_POSITIVE_KEYS if _b(k))
+
+    return {
+        "policy_version": POLICY_VERSION,
+        "control_id": "RIKKA-ARCH-01",
+        "asset_class": asset_class,
+        "asset_class_label": _MATURITY_ASSET_LABELS[asset_class],
+        "comparable_with_transactional": comparable,
+        "engineering_maturity_score": maturity_score,
+        "engineering_maturity_level": maturity_level,
+        "engineering_maturity_pillars": {
+            "architecture_code_hygiene": arch,
+            "identity_access_engineering": iam,
+            "active_defense_integrity": defense,
+            "supply_chain_lifecycle": supply_chain,
+        },
+        "automated_threat_resilience_score": auto_score,
+        "automated_threat_resilience_rating": auto_rating,
+        "automated_threat_pillars": {
+            "zero_one_shot_exposure": zero_one_shot,
+            "anti_automation_controls": anti_auto,
+            "blast_radius_containment": blast_radius,
+            "crypto_supply_chain_readiness": crypto_sc,
+        },
+        "production_fitness": fitness,
+        "remediation_strategy": strategy,
+        "remediation_rationale": rationale,
+        "anti_patterns_detected": ap_sorted,
+        "positive_controls_verified": positive_controls,
+        "comparability_disclaimer": disclaimer,
     }

@@ -1,0 +1,137 @@
+{
+  "standard": "Rikka 4-Dimensional Fair Security Evaluation Specification (RIKKA-ARCH-01)",
+  "version": "1.5.0",
+  "control_id": "RIKKA-ARCH-01",
+  "principles": [
+    "Apple-to-Apple Comparability: Classify every target into an objective Asset Complexity Class (C0-C3) derived strictly from verifiable technical signals (never monetary cost, vendor reputation, or brand).",
+    "Dual-Axis Fairness: Separate Vulnerability Hygiene (absence of exploitable defects, N/A != 100%) from Security Engineering Maturity (verified proactive security controls minus framework misuse/anti-patterns).",
+    "Framework Label != Security: Using a modern framework never grants automatic credit; framework misuse (raw SQL, disabled CSRF, wildcard TrustProxies, mass-assignment $guarded=[], missing RBAC policies, hardcoded secrets) actively penalizes both axes.",
+    "Autonomous & AI-Driven Threat Realism: Explicitly measure Automated-Threat Resilience against high-velocity machine exploitation (zero one-shot exposure, anti-automation defenses, blast-radius containment, crypto/supply-chain hygiene).",
+    "Objective Executive Decisions: Output legally defensible Production Fitness tiers and deterministic Remediation Strategy verdicts (rebuild_or_decommission, refactor_and_harden, patch_and_harden, maintain_and_monitor) backed exclusively by technical evidence."
+  ],
+  "asset_classes": [
+    {
+      "code": "C0",
+      "label": "Static / Primitive Surface",
+      "comparable_with_transactional": false,
+      "criteria": "Static asset/HTML site or primitive micro-site without authentication, database, or modern application framework (<= 15 source files and zero auth/DB)."
+    },
+    {
+      "code": "C1",
+      "label": "Simple / Single-Role Utility (ASVS L1)",
+      "comparable_with_transactional": true,
+      "criteria": "Small dynamic application (<= 150 source files or single-role scope without multi-role RBAC or multi-system integration)."
+    },
+    {
+      "code": "C2",
+      "label": "Standard Business Application (ASVS L2)",
+      "comparable_with_transactional": true,
+      "criteria": "Multi-role or database-backed business application with moderate codebase/endpoint scope (> 150 files or multi-role auth/workflow)."
+    },
+    {
+      "code": "C3",
+      "label": "Enterprise / Mission-Critical Core (ASVS L3)",
+      "comparable_with_transactional": true,
+      "criteria": "High-complexity core system (>= 400 source files or >= 20 routes) with multi-role RBAC/SSO and external/API integrations or transactional concurrency controls."
+    }
+  ],
+  "engineering_maturity": {
+    "scale": { "min": 0, "max": 100 },
+    "pillars": {
+      "architecture_code_hygiene": {
+        "max_points": 25,
+        "positive_signals": {
+          "modern_supported_framework": 6,
+          "orm_or_prepared_statements": 6,
+          "structured_validation_layer": 5,
+          "zero_hardcoded_secrets_or_debug": 4,
+          "output_escaping_and_safe_sinks": 4
+        },
+        "penalties": {
+          "framework_misuse_antipattern": -4,
+          "systemic_sqli_or_dangerous_sinks": -8,
+          "webroot_tunnel_or_webshell": -10,
+          "hardcoded_secrets": -6
+        }
+      },
+      "identity_access_engineering": {
+        "max_points": 25,
+        "positive_signals": {
+          "auth_enforced_on_protected_routes": 6,
+          "session_rotation_and_cookie_flags": 5,
+          "multi_role_rbac_policy_verified": 7,
+          "sso_oauth_pkce_or_mfa_passkey": 7
+        },
+        "penalties": {
+          "rbac_or_bfla_bypass": -12,
+          "weak_password_hashing": -6,
+          "session_fixation": -5
+        }
+      },
+      "active_defense_integrity": {
+        "max_points": 25,
+        "positive_signals": {
+          "active_rate_limiting_verified": 7,
+          "csrf_protection_verified": 5,
+          "waf_ips_or_strict_proxy_trust": 5,
+          "upload_boundary_validated": 4,
+          "audit_log_and_tx_integrity": 4
+        },
+        "penalties": {
+          "error_or_stack_trace_leak": -5,
+          "host_header_poisoning": -4,
+          "writable_upload_or_unrestricted_upload": -7
+        }
+      },
+      "supply_chain_lifecycle": {
+        "max_points": 25,
+        "positive_signals": {
+          "supported_runtime_and_framework": 8,
+          "supported_database_and_cache": 5,
+          "managed_lockfile_sbom": 6,
+          "zero_unpatched_kev_or_critical_cve": 6
+        },
+        "penalties": {
+          "eol_runtime_or_framework": -10,
+          "eol_database": -5,
+          "unpatched_kev_or_critical_cve": -10,
+          "vendored_legacy_libs_without_pm": -4
+        }
+      }
+    },
+    "levels": [
+      { "level": "L3", "min_score": 80, "label": "Enterprise Hardened Engineering" },
+      { "level": "L2", "min_score": 60, "label": "Standard Corporate Engineering" },
+      { "level": "L1", "min_score": 35, "label": "Basic Utility Engineering" },
+      { "level": "L0", "min_score": 0, "label": "Prototype / Non-Production Engineering" }
+    ]
+  },
+  "automated_threat_resilience": {
+    "scale": { "min": 0, "max": 100 },
+    "pillars": {
+      "zero_one_shot_exposure": 25,
+      "anti_automation_controls": 25,
+      "blast_radius_containment": 25,
+      "crypto_supply_chain_readiness": 25
+    },
+    "ratings": [
+      { "rating": "resilient", "min_score": 80, "requires_zero_one_shot": true },
+      { "rating": "defended", "min_score": 60, "requires_zero_one_shot": true },
+      { "rating": "vulnerable", "min_score": 35, "requires_zero_one_shot": false },
+      { "rating": "critical_exposure", "min_score": 0, "requires_zero_one_shot": false }
+    ]
+  },
+  "production_fitness_levels": [
+    "non_production_prototype",
+    "static_non_transactional",
+    "basic_operational",
+    "corporate_production",
+    "enterprise_critical_ready"
+  ],
+  "remediation_strategies": [
+    "rebuild_or_decommission",
+    "refactor_and_harden",
+    "patch_and_harden",
+    "maintain_and_monitor"
+  ]
+}

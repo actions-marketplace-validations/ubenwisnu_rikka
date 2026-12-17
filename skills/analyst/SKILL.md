@@ -6,10 +6,10 @@ description: >
   readiness, and honest threat-taxonomy scope communication.
 layer: skill
 agent: analyst
-version: 1.4.1
+version: 1.5.0
 author: Uben Wisnu
 license: MIT
-last_updated: 2026-12-16
+last_updated: 2026-12-17
 ---
 
 # SKILL — Executive Governance & Cross-Pillar Analyst (`analyst`)
@@ -42,7 +42,18 @@ Calibrate remediation urgency to both **CVSS/WSTG severity** and the target's **
 - Interpret deterministic weighted 6-domain security posture scores (`0–100`, Grade `A+` to `F`, computed by `RikkaGuard::calculatePostureScore()` with `policy_version`) and any triggered **Hard-Cap** policies (`standards/posture-scoring.json`, `schemas/posture.schema.json`) transparently — including `coverage`, `unassessed_domains` and the `UNASSESSED` grade (never present a domain without `pass`/`fail` evidence as a pass, and never present an `UNASSESSED` result as a security grade) — so stakeholders clearly see why an enterprise-hardened system earns `A`/`A+` while a negligent build with exposed secrets, `.js.map` files, open database/BMC ports, or unpatched `CISA KEV` components is capped at `C`/`D`/`F`.
 - Highlight objective indicators of **vendor release negligence** (debug profilers left enabled in production, leaked client-side credentials, EOL/KEV runtimes, unpinned `@latest` scripts without SRI, writable upload directories) to support fair contractual acceptance and remediation enforcement.
 - **Anti-Proxy-Masking & Methodology Clarity**: Always distinguish **Perimeter/Reverse-Proxy Posture** (Nginx/Cloudflare TLS, DNS, proxy headers) from **Core Application Security** (auth/session/CSRF, RBAC/IDOR, rate-limiting, White-Box SAST code quality) so a reverse proxy never masks an unhardened legacy application. Explain the distinct scope of **Black-Box vs Grey-Box vs White-Box** and **VA vs PT vs Stress Testing** in plain, executive-ready language.
-- **Multi-Target Ownership & Cross-Stack Comparative Synthesis**: When a consolidated report evaluates multiple targets (especially across heterogeneous stacks such as PHP Native, CodeIgniter, Laravel, Go/Hybrid, or Node/Next.js), attribute every finding, posture score/grade, and Stress `RPS`/`p95` metric to its exact **`Nama Aplikasi (TGT-CODE)`**, compare security and capacity maturity objectively across stacks, and surface any per-target **coverage caveats** (e.g., White-Box SSH path failure, Form Auth failure, or missing pillar) so executive readers never misinterpret unexecuted scopes as clean results.
+- **Multi-Target Ownership & Cross-Stack Comparative Synthesis**: When a consolidated report evaluates multiple targets (especially across heterogeneous stacks such as PHP Native, CodeIgniter, Laravel, Go/Hybrid, or Node/Next.js), attribute every finding, posture score/grade, `RIKKA-ARCH-01` 4D profile, and Stress `RPS`/`p95` metric to its exact **`Nama Aplikasi (TGT-CODE)`**, compare security and capacity maturity objectively across stacks within the same Asset Complexity Class (`C0`–`C3`), and surface any per-target **coverage caveats** (e.g., White-Box SSH path failure, Form Auth failure, or missing pillar) so executive readers never misinterpret unexecuted scopes as clean results.
+
+---
+
+## Playbook 3B — 4-Dimensional Fair Evaluation & Rebuild-vs-Patch Synthesis (`RIKKA-ARCH-01`)
+
+Interpret deterministic `RIKKA-ARCH-01` evaluations (`standards/maturity-evaluation.json`, `schemas/maturity.schema.json`, computed by `evaluate_maturity_profile` / `evaluateMaturityProfile`) across all four objective axes so multi-target comparisons remain strictly *apple-to-apple*:
+
+1. **Asset Complexity Class (`C0`–`C3`)**: Group and compare assets fairly by architectural scope (`C0` Static/Primitive Surface with `comparable_with_transactional: false`, `C1` Simple/Single-Role Utility, `C2` Standard Business Application, `C3` Enterprise/Mission-Critical Core). Always surface the `comparability_disclaimer` for `C0` and `C1` assets so a static page is never ranked above a complex transactional system.
+2. **Dual-Axis Fairness (`Vulnerability Hygiene` × `Engineering Maturity L0–L3`)**: Report both axes side by side. Enforce `N/A != 100%` (unassessed domains like Authentication/Session on a static site earn zero bonus credit) and penalize framework misuse/anti-patterns (`TrustProxies='*'`, `$guarded=[]`, raw SQL, missing RBAC policies, hardcoded secrets, EOL stacks) so sloppy modern-framework deployments fail both axes.
+3. **Automated-Threat Resilience (`0–100`, `critical_exposure` | `vulnerable` | `defended` | `resilient`)**: Assess survivability against high-velocity automated and AI-assisted reconnaissance/exploitation chains (`zero_one_shot_exposure`, `anti_automation_controls`, `blast_radius_containment`, `crypto_supply_chain_readiness`). Any verified one-shot compromise vector (exposed webshell/tunnel, systemic SQLi, unpatched KEV/Critical RCE) drops `zero_one_shot_exposure` to `0` and caps rating at `critical_exposure`.
+4. **Objective Production Fitness & Strategic Remediation Verdict**: Translate technical signals into legally defensible engineering decisions (`production_fitness`: `non_production_prototype` | `static_non_transactional` | `basic_operational` | `corporate_production` | `enterprise_critical_ready`; `remediation_strategy`: `rebuild_or_decommission` | `refactor_and_harden` | `patch_and_harden` | `maintain_and_monitor`) grounded strictly in verifiable technical telemetry—**never** output monetary cost estimates, procurement budgets, or vendor-reputation generalizations.
 
 ---
 

@@ -6,8 +6,8 @@ description: >
   controls, and strict Observable vs. Out-of-Band audit scope boundaries.
 layer: memory
 agent: all
-version: 1.4.1
-last_updated: 2026-12-16
+version: 1.5.0
+last_updated: 2026-12-17
 ---
 
 # MEMORY — 32-Class Cyber Attack Taxonomy & 9 Defensive Priorities

@@ -6,6 +6,20 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
+## [1.5.0] - 2026-12-17
+
+### Ditambahkan (Model Evaluasi Keamanan Adil 4-Dimensi — `RIKKA-ARCH-01`)
+- **Kontrol Ekstensi `RIKKA-ARCH-01`, Spesifikasi & Skema Draft 2020-12 (`standards/owasp-wstg-v42.json`, `standards/maturity-evaluation.json`, `schemas/maturity.schema.json`)**: Memperkenalkan model evaluasi keamanan universal yang adil, *apple-to-apple*, bebas bias merek/biaya moneter, dan berbasis bukti teknis penuh dalam 4 dimensi:
+  1. **Dimensi 1 — Kelas Kompleksitas Aset (`C0`–`C3`)**: `C0` (*Static / Primitive Surface*, `comparable_with_transactional: false` dengan *disclaimer* eksplisit), `C1` (*Simple / Single-Role Utility — ASVS L1*), `C2` (*Standard Business Application — ASVS L2*), dan `C3` (*Enterprise / Mission-Critical Core — ASVS L3*).
+  2. **Dimensi 2 — Skor Dual-Axis (`Higiene Kerentanan` × `Kematangan Rekayasa Keamanan L0–L3`)**: Menegakkan prinsip **`N/A != 100%`** pada situs statis (`standards/posture-scoring.json` v1.5.0) dan menghitung 4 pilar kematangan rekayasa (`architecture_code_hygiene`, `identity_access_engineering`, `active_defense_integrity`, `supply_chain_lifecycle`; masing-masing 0–25) dari kontrol positif terverifikasi **dikurangi penalti *anti-pattern* penyalahgunaan *framework*** (`TrustProxies='*'`, `$guarded=[]`, SQL mentah, `extract()`, `eval`, kebocoran *stack trace*, *tunnel/webshell*, *RBAC bypass*, *EOL*).
+  3. **Dimensi 3 — Ketahanan Ancaman Otomatis / AI (`Automated-Threat Resilience`, 0–100)**: Mengukur 4 pilar ketahanan terhadap eksploitasi kecepatan mesin (`zero_one_shot_exposure`, `anti_automation_controls`, `blast_radius_containment`, `crypto_supply_chain_readiness`). Setiap vektor kompromi *one-shot* terverifikasi langsung menurunkan `zero_one_shot_exposure` ke `0` dan mengunci peringkat pada `critical_exposure`.
+  4. **Dimensi 4 — Kelaikan Produksi Objektif & Strategi Remediasi Deterministik**: Mengeluarkan `production_fitness` (`non_production_prototype` | `static_non_transactional` | `basic_operational` | `corporate_production` | `enterprise_critical_ready`) dan `remediation_strategy` (`rebuild_or_decommission` | `refactor_and_harden` | `patch_and_harden` | `maintain_and_monitor`) berbasis bukti arsitektural murni tanpa spekulasi valuasi biaya.
+- **Implementasi Deterministik 4 Bahasa & 6 Vektor Uji Paritas (`standards/maturity-test-vectors.json`)**: Menambahkan `evaluate_maturity_profile()` (Python), `RikkaGuard::evaluateMaturityProfile()` (PHP), `evaluateMaturityProfile()` (TypeScript), dan `EvaluateMaturityProfile()` (Go) yang teruji identik 100% lintas 4 bahasa dan tervalidasi penuh terhadap `schemas/maturity.schema.json` (`test_24` & `TestMaturityVectorsParity`).
+- **Pengayaan White-Box Threat Hunter v2.0 & 26 Berkas Kognitif (`v1.5.0`)**: Memperkuat *playbook* `skills/{va,pentest,analyst}/SKILL.md`, `rules/{va,pentest,analyst}/RULES.md`, `workflows/analyst/WORKFLOW.md`, `styles/analyst/STYLE.md`, dan `memorys/{va,pentest,analyst}/MEMORY.md` dengan 4 tahap *White-Box Malware/Secret/Polyglot SAST/Contextual Deep Review* dan kerangka keadilan 4-Dimensi `RIKKA-ARCH-01`.
+- **Ekspansi Evals (53 → 60 Skenario) & Benchmark Keadilan 4D (`benchmarks/run_benchmarks.py`)**: Menambahkan 7 skenario evaluasi `RIKKA-ARCH-01` (`EVAL-54`..`EVAL-60`, mencakup 10/10 kontrol `RIKKA-*`) serta profil benchmark *Fairness & Anti-Bias* 5 arketipe (`Static C0`, `Utility C1`, `Sloppy Modern C2`, `Legacy Bankruptcy C2`, `Enterprise Core C3`), meningkatkan total uji regresi CI dari 23 menjadi **24 uji lintas 4 bahasa**.
+
+---
+
 ## [1.4.1] - 2026-12-16
 
 ### Ditambahkan & Diperbaiki (Menutup Seluruh Temuan Review Independen v1.4.0 — N1 s.d. N7)

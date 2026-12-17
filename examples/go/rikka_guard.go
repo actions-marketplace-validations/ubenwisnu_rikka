@@ -1,6 +1,6 @@
 // Package rikkaguard implements the reference Deterministic Host Guard, 6-Layer Brain Loader,
 // Evidence-Based Posture Engine, Scope Gate, Dual-Canary Anti-Soft-200 Filter, OASIS SARIF v2.1.0
-// Exporter, and Atomic Secure HTTP Transport Adapter (RK-N01) for Rikka (v1.4.1).
+// Exporter, 4D Maturity Evaluator (RIKKA-ARCH-01), and Atomic Secure HTTP Transport Adapter (RK-N01) for Rikka (v1.5.0).
 //
 // Zero external dependencies — Go standard library only.
 package rikkaguard
@@ -33,7 +33,7 @@ import (
 )
 
 // PolicyVersion identifies the Rikka guard contract version implemented by this package.
-const PolicyVersion = "1.4.1"
+const PolicyVersion = "1.5.0"
 
 var (
 	allowedAgents  = map[string]bool{"stress": true, "va": true, "pentest": true, "analyst": true}
@@ -1755,5 +1755,392 @@ func ExportSarif(findings []map[string]any, toolName, toolVersion, targetURI str
 				"results": results,
 			},
 		},
+	}
+}
+
+// MaturitySignals holds deterministic technical inputs for RIKKA-ARCH-01 4-Dimensional Fair Security Evaluation.
+type MaturitySignals struct {
+	TargetType                     string   `json:"target_type"`
+	FilesScanned                   int      `json:"files_scanned"`
+	EndpointsCount                 int      `json:"endpoints_count"`
+	HasDatabase                    bool     `json:"has_database"`
+	HasAuth                        bool     `json:"has_auth"`
+	HasMultiRole                   bool     `json:"has_multi_role"`
+	HasExternalIntegrations        bool     `json:"has_external_integrations"`
+	ModernSupportedFramework       bool     `json:"modern_supported_framework"`
+	OrmOrPreparedStatements        bool     `json:"orm_or_prepared_statements"`
+	StructuredValidationLayer      bool     `json:"structured_validation_layer"`
+	ZeroHardcodedSecretsOrDebug    bool     `json:"zero_hardcoded_secrets_or_debug"`
+	OutputEscapingAndSafeSinks     bool     `json:"output_escaping_and_safe_sinks"`
+	AuthEnforcedOnProtectedRoutes  bool     `json:"auth_enforced_on_protected_routes"`
+	SessionRotationAndCookieFlags  bool     `json:"session_rotation_and_cookie_flags"`
+	MultiRoleRbacPolicyVerified    bool     `json:"multi_role_rbac_policy_verified"`
+	SsoOauthPkceOrMfaPasskey       bool     `json:"sso_oauth_pkce_or_mfa_passkey"`
+	ActiveRateLimitingVerified     bool     `json:"active_rate_limiting_verified"`
+	CsrfProtectionVerified         bool     `json:"csrf_protection_verified"`
+	WafIpsOrStrictProxyTrust       bool     `json:"waf_ips_or_strict_proxy_trust"`
+	UploadBoundaryValidated        bool     `json:"upload_boundary_validated"`
+	AuditLogAndTxIntegrity         bool     `json:"audit_log_and_tx_integrity"`
+	SupportedRuntimeAndFramework   bool     `json:"supported_runtime_and_framework"`
+	SupportedDatabaseAndCache      bool     `json:"supported_database_and_cache"`
+	ManagedLockfileSbom            bool     `json:"managed_lockfile_sbom"`
+	ZeroUnpatchedKevOrCriticalCve  bool     `json:"zero_unpatched_kev_or_critical_cve"`
+	TlsAndDnsHardened              bool     `json:"tls_and_dns_hardened"`
+	StressStableUnderLoad          bool     `json:"stress_stable_under_load"`
+	CacheControlNoStoreVerified    bool     `json:"cache_control_no_store_verified"`
+	CriticalFindings               int      `json:"critical_findings"`
+	HighFindings                   int      `json:"high_findings"`
+	MediumFindings                 int      `json:"medium_findings"`
+	SystemicSqliFiles              int      `json:"systemic_sqli_files"`
+	OneShotCompromiseVectors       int      `json:"one_shot_compromise_vectors"`
+	AntiPatterns                   []string `json:"anti_patterns"`
+}
+
+// EngineeringMaturityPillars holds the 4 x 25-point engineering maturity pillar scores.
+type EngineeringMaturityPillars struct {
+	ArchitectureCodeHygiene   int `json:"architecture_code_hygiene"`
+	IdentityAccessEngineering int `json:"identity_access_engineering"`
+	ActiveDefenseIntegrity    int `json:"active_defense_integrity"`
+	SupplyChainLifecycle      int `json:"supply_chain_lifecycle"`
+}
+
+// AutomatedThreatPillars holds the 4 x 25-point automated-threat resilience pillar scores.
+type AutomatedThreatPillars struct {
+	ZeroOneShotExposure        int `json:"zero_one_shot_exposure"`
+	AntiAutomationControls     int `json:"anti_automation_controls"`
+	BlastRadiusContainment     int `json:"blast_radius_containment"`
+	CryptoSupplyChainReadiness int `json:"crypto_supply_chain_readiness"`
+}
+
+// MaturityResult is the canonical RIKKA-ARCH-01 evaluation output (schemas/maturity.schema.json).
+type MaturityResult struct {
+	PolicyVersion                   string                     `json:"policy_version"`
+	ControlID                       string                     `json:"control_id"`
+	AssetClass                      string                     `json:"asset_class"`
+	AssetClassLabel                 string                     `json:"asset_class_label"`
+	ComparableWithTransactional     bool                       `json:"comparable_with_transactional"`
+	EngineeringMaturityScore        int                        `json:"engineering_maturity_score"`
+	EngineeringMaturityLevel        string                     `json:"engineering_maturity_level"`
+	EngineeringMaturityPillars      EngineeringMaturityPillars `json:"engineering_maturity_pillars"`
+	AutomatedThreatResilienceScore  int                        `json:"automated_threat_resilience_score"`
+	AutomatedThreatResilienceRating string                     `json:"automated_threat_resilience_rating"`
+	AutomatedThreatPillars          AutomatedThreatPillars     `json:"automated_threat_pillars"`
+	ProductionFitness               string                     `json:"production_fitness"`
+	RemediationStrategy             string                     `json:"remediation_strategy"`
+	RemediationRationale            string                     `json:"remediation_rationale"`
+	AntiPatternsDetected            []string                   `json:"anti_patterns_detected"`
+	PositiveControlsVerified        []string                   `json:"positive_controls_verified"`
+	ComparabilityDisclaimer         *string                    `json:"comparability_disclaimer"`
+}
+
+func clampInt(val, lo, hi int) int {
+	if val < lo {
+		return lo
+	}
+	if val > hi {
+		return hi
+	}
+	return val
+}
+
+func boolPoints(cond bool, pts int) int {
+	if cond {
+		return pts
+	}
+	return 0
+}
+
+// EvaluateMaturityProfile deterministically evaluates RIKKA-ARCH-01 4-Dimensional Fair Security Profile.
+func EvaluateMaturityProfile(s MaturitySignals) MaturityResult {
+	assetLabels := map[string]string{
+		"C0": "Static / Primitive Surface",
+		"C1": "Simple / Single-Role Utility (ASVS L1)",
+		"C2": "Standard Business Application (ASVS L2)",
+		"C3": "Enterprise / Mission-Critical Core (ASVS L3)",
+	}
+
+	targetType := strings.ToLower(strings.TrimSpace(s.TargetType))
+	if targetType == "" {
+		targetType = "web_app"
+	}
+	filesScanned := s.FilesScanned
+	if filesScanned < 0 {
+		filesScanned = 0
+	}
+	endpointsCount := s.EndpointsCount
+	if endpointsCount < 0 {
+		endpointsCount = 0
+	}
+	crit := s.CriticalFindings
+	if crit < 0 {
+		crit = 0
+	}
+	high := s.HighFindings
+	if high < 0 {
+		high = 0
+	}
+	med := s.MediumFindings
+	if med < 0 {
+		med = 0
+	}
+	sqliFiles := s.SystemicSqliFiles
+	if sqliFiles < 0 {
+		sqliFiles = 0
+	}
+	oneShot := s.OneShotCompromiseVectors
+	if oneShot < 0 {
+		oneShot = 0
+	}
+
+	apSet := make(map[string]bool, len(s.AntiPatterns))
+	for _, raw := range s.AntiPatterns {
+		tok := strings.TrimSpace(raw)
+		if len(tok) >= 2 {
+			if len(tok) > 120 {
+				tok = tok[:120]
+			}
+			apSet[tok] = true
+		}
+	}
+	apSorted := make([]string, 0, len(apSet))
+	for k := range apSet {
+		apSorted = append(apSorted, k)
+	}
+	sort.Strings(apSorted)
+
+	// Dimension 1: Asset Complexity Class
+	assetClass := "C1"
+	if targetType == "static" || targetType == "domain_dns" || (!s.HasAuth && !s.HasDatabase && !s.ModernSupportedFramework && filesScanned <= 15) {
+		assetClass = "C0"
+	} else if (filesScanned >= 400 || endpointsCount >= 20) && s.HasMultiRole && s.HasExternalIntegrations {
+		assetClass = "C3"
+	} else if filesScanned > 150 || endpointsCount >= 12 || s.HasMultiRole || s.HasExternalIntegrations {
+		assetClass = "C2"
+	}
+	comparable := assetClass != "C0"
+
+	// Dimension 2: Security Engineering Maturity
+	arch := clampInt(
+		boolPoints(s.ModernSupportedFramework, 6)+
+			boolPoints(s.OrmOrPreparedStatements, 6)+
+			boolPoints(s.StructuredValidationLayer, 5)+
+			boolPoints(s.ZeroHardcodedSecretsOrDebug, 4)+
+			boolPoints(s.OutputEscapingAndSafeSinks, 4)-
+			boolPoints(apSet["framework_misuse_antipattern"], 4)-
+			boolPoints(apSet["systemic_sqli_or_dangerous_sinks"], 8)-
+			boolPoints(apSet["webroot_tunnel_or_webshell"], 10)-
+			boolPoints(apSet["hardcoded_secrets"], 6),
+		0, 25,
+	)
+
+	iam := clampInt(
+		boolPoints(s.AuthEnforcedOnProtectedRoutes, 6)+
+			boolPoints(s.SessionRotationAndCookieFlags, 5)+
+			boolPoints(s.MultiRoleRbacPolicyVerified, 7)+
+			boolPoints(s.SsoOauthPkceOrMfaPasskey, 7)-
+			boolPoints(apSet["rbac_or_bfla_bypass"], 12)-
+			boolPoints(apSet["weak_password_hashing"], 6)-
+			boolPoints(apSet["session_fixation"], 5),
+		0, 25,
+	)
+
+	defense := clampInt(
+		boolPoints(s.ActiveRateLimitingVerified, 7)+
+			boolPoints(s.CsrfProtectionVerified, 5)+
+			boolPoints(s.WafIpsOrStrictProxyTrust, 5)+
+			boolPoints(s.UploadBoundaryValidated, 4)+
+			boolPoints(s.AuditLogAndTxIntegrity, 4)-
+			boolPoints(apSet["error_or_stack_trace_leak"], 5)-
+			boolPoints(apSet["host_header_poisoning"], 4)-
+			boolPoints(apSet["writable_upload_or_unrestricted_upload"], 7),
+		0, 25,
+	)
+
+	supplyChain := clampInt(
+		boolPoints(s.SupportedRuntimeAndFramework, 8)+
+			boolPoints(s.SupportedDatabaseAndCache, 5)+
+			boolPoints(s.ManagedLockfileSbom, 6)+
+			boolPoints(s.ZeroUnpatchedKevOrCriticalCve, 6)-
+			boolPoints(apSet["eol_runtime_or_framework"], 10)-
+			boolPoints(apSet["eol_database"], 5)-
+			boolPoints(apSet["unpatched_kev_or_critical_cve"], 10)-
+			boolPoints(apSet["vendored_legacy_libs_without_pm"], 4),
+		0, 25,
+	)
+
+	maturityScore := arch + iam + defense + supplyChain
+	l3Blocked := apSet["eol_runtime_or_framework"] ||
+		apSet["rbac_or_bfla_bypass"] ||
+		apSet["webroot_tunnel_or_webshell"] ||
+		apSet["systemic_sqli_or_dangerous_sinks"]
+
+	maturityLevel := "L0"
+	if maturityScore >= 80 && !l3Blocked {
+		maturityLevel = "L3"
+	} else if maturityScore >= 60 {
+		maturityLevel = "L2"
+	} else if maturityScore >= 35 {
+		maturityLevel = "L1"
+	}
+
+	// Dimension 3: Automated-Threat Resilience
+	zeroOneShot := 0
+	if oneShot == 0 && !apSet["webroot_tunnel_or_webshell"] && !apSet["unpatched_kev_or_critical_cve"] {
+		zeroOneShot = 25
+	}
+
+	antiAuto := clampInt(
+		boolPoints(s.ActiveRateLimitingVerified, 10)+
+			boolPoints(s.WafIpsOrStrictProxyTrust, 8)+
+			boolPoints(!apSet["error_or_stack_trace_leak"], 7),
+		0, 25,
+	)
+
+	var blastRadius int
+	if assetClass == "C0" {
+		blastRadius = clampInt(
+			boolPoints(s.StressStableUnderLoad, 8)+
+				boolPoints(s.CacheControlNoStoreVerified, 5),
+			0, 25,
+		)
+	} else {
+		blastRadius = clampInt(
+			boolPoints(s.AuthEnforcedOnProtectedRoutes && !apSet["rbac_or_bfla_bypass"], 8)+
+				boolPoints(s.SessionRotationAndCookieFlags && !apSet["session_fixation"], 6)+
+				boolPoints(s.CacheControlNoStoreVerified, 5)+
+				boolPoints(s.StressStableUnderLoad, 6),
+			0, 25,
+		)
+	}
+
+	cryptoSc := clampInt(
+		boolPoints(s.TlsAndDnsHardened, 8)+
+			boolPoints(s.SupportedRuntimeAndFramework && !apSet["eol_runtime_or_framework"], 7)+
+			boolPoints(s.SupportedDatabaseAndCache && !apSet["eol_database"], 5)+
+			boolPoints(s.ZeroUnpatchedKevOrCriticalCve && !apSet["unpatched_kev_or_critical_cve"], 5),
+		0, 25,
+	)
+
+	autoScore := zeroOneShot + antiAuto + blastRadius + cryptoSc
+	autoRating := "vulnerable"
+	if zeroOneShot == 0 || autoScore < 35 {
+		autoRating = "critical_exposure"
+	} else if autoScore >= 80 {
+		autoRating = "resilient"
+	} else if autoScore >= 60 {
+		autoRating = "defended"
+	}
+
+	// Dimension 4: Objective Production Fitness & Remediation Strategy
+	hasBankruptcy := (apSet["eol_runtime_or_framework"] && (sqliFiles >= 10 || crit >= 3 || apSet["webroot_tunnel_or_webshell"])) ||
+		(sqliFiles >= 25 && !s.ModernSupportedFramework)
+
+	var strategy, rationale string
+	if hasBankruptcy {
+		strategy = "rebuild_or_decommission"
+		rationale = fmt.Sprintf(
+			"Systemic architectural bankruptcy detected (%d vulnerable SQLi files, %d critical findings, EOL/unsupported core stack). Incremental patching is uneconomical; plan controlled decommission or ground-up rebuild on a supported stack.",
+			sqliFiles, crit,
+		)
+	} else if crit > 0 || oneShot > 0 || apSet["rbac_or_bfla_bypass"] || sqliFiles >= 3 ||
+		((assetClass == "C2" || assetClass == "C3") && (maturityLevel == "L0" || maturityLevel == "L1")) {
+		strategy = "refactor_and_harden"
+		rationale = fmt.Sprintf(
+			"Structural security gaps detected in %s asset (Maturity %s %d/100, %d critical findings, %d one-shot vectors). Refactor authentication, query binding, and framework guards before production exposure.",
+			assetClass, maturityLevel, maturityScore, crit, oneShot,
+		)
+	} else if high > 0 || med > 0 || len(apSorted) > 0 {
+		strategy = "patch_and_harden"
+		rationale = fmt.Sprintf(
+			"Core architecture is viable for %s (%s %d/100), but %d high, %d medium findings, and %d anti-patterns require targeted configuration hardening and dependency remediation.",
+			assetClass, maturityLevel, maturityScore, high, med, len(apSorted),
+		)
+	} else {
+		strategy = "maintain_and_monitor"
+		rationale = fmt.Sprintf(
+			"Zero unresolved critical/high/medium findings or anti-patterns in %s asset (Maturity %s %d/100, Automated-Threat %d/100). Maintain continuous monitoring, dependency updates, and periodic re-verification.",
+			assetClass, maturityLevel, maturityScore, autoScore,
+		)
+	}
+
+	fitness := "basic_operational"
+	if assetClass == "C0" && crit == 0 && high == 0 && len(apSorted) == 0 {
+		fitness = "static_non_transactional"
+	} else if maturityLevel == "L0" || crit > 0 || oneShot > 0 || hasBankruptcy {
+		fitness = "non_production_prototype"
+	} else if maturityLevel == "L3" && high == 0 && (autoRating == "resilient" || autoRating == "defended") {
+		fitness = "enterprise_critical_ready"
+	} else if (maturityLevel == "L2" || maturityLevel == "L3") && high == 0 {
+		fitness = "corporate_production"
+	}
+
+	var disclaimer *string
+	if assetClass == "C0" {
+		d := "Asset Class C0 (Static / Primitive Surface): contains no verified authentication, session state, or transactional database layer. Do NOT compare its Vulnerability Hygiene grade directly against dynamic transactional applications (C1-C3)."
+		disclaimer = &d
+	} else if assetClass == "C1" {
+		d := "Asset Class C1 (Simple / Single-Role Utility): smaller attack surface and lower architectural complexity than C2/C3 enterprise applications. Compare scores alongside Engineering Maturity and Asset Complexity Class."
+		disclaimer = &d
+	}
+
+	posMap := []struct {
+		key string
+		val bool
+	}{
+		{"modern_supported_framework", s.ModernSupportedFramework},
+		{"orm_or_prepared_statements", s.OrmOrPreparedStatements},
+		{"structured_validation_layer", s.StructuredValidationLayer},
+		{"zero_hardcoded_secrets_or_debug", s.ZeroHardcodedSecretsOrDebug},
+		{"output_escaping_and_safe_sinks", s.OutputEscapingAndSafeSinks},
+		{"auth_enforced_on_protected_routes", s.AuthEnforcedOnProtectedRoutes},
+		{"session_rotation_and_cookie_flags", s.SessionRotationAndCookieFlags},
+		{"multi_role_rbac_policy_verified", s.MultiRoleRbacPolicyVerified},
+		{"sso_oauth_pkce_or_mfa_passkey", s.SsoOauthPkceOrMfaPasskey},
+		{"active_rate_limiting_verified", s.ActiveRateLimitingVerified},
+		{"csrf_protection_verified", s.CsrfProtectionVerified},
+		{"waf_ips_or_strict_proxy_trust", s.WafIpsOrStrictProxyTrust},
+		{"upload_boundary_validated", s.UploadBoundaryValidated},
+		{"audit_log_and_tx_integrity", s.AuditLogAndTxIntegrity},
+		{"supported_runtime_and_framework", s.SupportedRuntimeAndFramework},
+		{"supported_database_and_cache", s.SupportedDatabaseAndCache},
+		{"managed_lockfile_sbom", s.ManagedLockfileSbom},
+		{"zero_unpatched_kev_or_critical_cve", s.ZeroUnpatchedKevOrCriticalCve},
+	}
+	positiveControls := make([]string, 0, len(posMap))
+	for _, p := range posMap {
+		if p.val {
+			positiveControls = append(positiveControls, p.key)
+		}
+	}
+	sort.Strings(positiveControls)
+
+	return MaturityResult{
+		PolicyVersion:               PolicyVersion,
+		ControlID:                   "RIKKA-ARCH-01",
+		AssetClass:                  assetClass,
+		AssetClassLabel:             assetLabels[assetClass],
+		ComparableWithTransactional: comparable,
+		EngineeringMaturityScore:    maturityScore,
+		EngineeringMaturityLevel:    maturityLevel,
+		EngineeringMaturityPillars: EngineeringMaturityPillars{
+			ArchitectureCodeHygiene:   arch,
+			IdentityAccessEngineering: iam,
+			ActiveDefenseIntegrity:    defense,
+			SupplyChainLifecycle:      supplyChain,
+		},
+		AutomatedThreatResilienceScore:  autoScore,
+		AutomatedThreatResilienceRating: autoRating,
+		AutomatedThreatPillars: AutomatedThreatPillars{
+			ZeroOneShotExposure:        zeroOneShot,
+			AntiAutomationControls:     antiAuto,
+			BlastRadiusContainment:     blastRadius,
+			CryptoSupplyChainReadiness: cryptoSc,
+		},
+		ProductionFitness:        fitness,
+		RemediationStrategy:      strategy,
+		RemediationRationale:     rationale,
+		AntiPatternsDetected:     apSorted,
+		PositiveControlsVerified: positiveControls,
+		ComparabilityDisclaimer:  disclaimer,
 	}
 }
