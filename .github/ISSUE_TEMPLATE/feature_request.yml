@@ -1,0 +1,35 @@
+name: Feature or Standard Proposal
+description: Propose a new defensive control, language guard, eval scenario, or schema improvement
+title: "[Proposal]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Rikka is strictly **defensive, authorized, and non-destructive**. Proposals must remain 100% vendor-neutral and free of offensive exploit payloads.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Proposal Area
+      options:
+        - New Defensive Control (WSTG / RIKKA-*)
+        - 4-Language Host Guard / New Language Adapter
+        - Evaluation Corpus (evals/cases.jsonl)
+        - Cognitive Playbook Enrichment
+        - Documentation / Tooling
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Problem & Motivation
+      description: What security evaluation gap or bias does this address?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Design
+      description: Outline the deterministic contract, schema fields, or cognitive rule changes.
+    validations:
+      required: true

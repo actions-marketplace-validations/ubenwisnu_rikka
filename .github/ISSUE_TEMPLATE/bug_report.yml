@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a bug, false positive/negative, schema mismatch, or 4-language parity issue in Rikka
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve **Rikka**. Never paste live credentials, internal IP addresses, or unredacted target telemetry.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - Cognitive Layers (SOUL / RULES / SKILL / STYLE / WORKFLOW / MEMORY)
+        - Host Guard (Python / PHP / TypeScript / Go)
+        - Standards / JSON Schemas / Test Vectors
+        - Evals / Benchmarks / Minimal Orchestrator
+        - Sync Script / CI Workflow
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Rikka Version / Commit
+      placeholder: "v1.5.0"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior or parity mismatch concisely.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce (Sanitized / Synthetic Only)
+      description: Share minimal reproducible steps or command output without live secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect Rikka or the Host Guard to do?
+    validations:
+      required: true
