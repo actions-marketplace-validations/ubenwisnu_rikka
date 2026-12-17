@@ -1,13 +1,15 @@
 {
   "standard": "Rikka 4-Dimensional Fair Security Evaluation Specification (RIKKA-ARCH-01)",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "control_id": "RIKKA-ARCH-01",
+  "calibration_status": "indicative_reference_weights_uncalibrated",
+  "calibration_note": "Pillar weights, maturity cutoffs, and remediation_strategy tiers are deterministic indicative reference rules designed for transparent, reproducible cross-stack comparison. They are not empirically calibrated against actuarial breach datasets and should always be paired with human security governance review.",
   "principles": [
     "Apple-to-Apple Comparability: Classify every target into an objective Asset Complexity Class (C0-C3) derived strictly from verifiable technical signals (never monetary cost, vendor reputation, or brand).",
     "Dual-Axis Fairness: Separate Vulnerability Hygiene (absence of exploitable defects, N/A != 100%) from Security Engineering Maturity (verified proactive security controls minus framework misuse/anti-patterns).",
     "Framework Label != Security: Using a modern framework never grants automatic credit; framework misuse (raw SQL, disabled CSRF, wildcard TrustProxies, mass-assignment $guarded=[], missing RBAC policies, hardcoded secrets) actively penalizes both axes.",
     "Autonomous & AI-Driven Threat Realism: Explicitly measure Automated-Threat Resilience against high-velocity machine exploitation (zero one-shot exposure, anti-automation defenses, blast-radius containment, crypto/supply-chain hygiene).",
-    "Objective Executive Decisions: Output legally defensible Production Fitness tiers and deterministic Remediation Strategy verdicts (rebuild_or_decommission, refactor_and_harden, patch_and_harden, maintain_and_monitor) backed exclusively by technical evidence."
+    "Objective Executive Decisions: Output deterministic, evidence-grounded, and auditable Production Fitness tiers and indicative Remediation Strategy verdicts (rebuild_or_decommission, refactor_and_harden, patch_and_harden, maintain_and_monitor) backed exclusively by technical evidence for human governance review."
   ],
   "asset_classes": [
     {

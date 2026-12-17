@@ -3,10 +3,11 @@
 # Rikka (Security Audit Testing) — Project Sync Installer (by Uben Wisnu)
 # ------------------------------------------------------------------------------
 # Synchronizes all 6 cognitive layers (souls, rules, skills, styles, workflows,
-# memorys) from this repository into a target workspace across `.agents/`
-# (and `.claude/`, `.cursor/`, `.gemini/` when present or requested).
+# memorys) plus machine-readable contracts (schemas, standards) from this
+# repository into a target workspace across `.agents/` (and `.claude/`,
+# `.cursor/`, `.gemini/` when present or requested).
 #
-# Security & Hygiene Features (v1.3.0):
+# Security & Hygiene Features (v1.5.1):
 #   - Strict namespace validation (`^[a-zA-Z0-9_-]+$`) against path traversal
 #   - Full ancestor-chain symlink inspection (`assert_no_symlink_chain`) from
 #     TARGET_ROOT down to every intermediate subdirectory and target file
@@ -128,7 +129,8 @@ for candidate in ".claude" ".cursor" ".gemini"; do
 done
 
 LAYERS=("souls" "rules" "skills" "styles" "workflows" "memorys")
-MANIFEST_ENTRY_REGEX="^(souls|rules|skills|styles|workflows|memorys)/${NAMESPACE}/[A-Za-z0-9._/-]+\.md$"
+CONTRACT_LAYERS=("schemas" "standards")
+MANIFEST_ENTRY_REGEX="^(souls|rules|skills|styles|workflows|memorys)/${NAMESPACE}/[A-Za-z0-9._/-]+\.md$|^(schemas|standards)/${NAMESPACE}/[A-Za-z0-9._/-]+\.json$"
 
 copy_regular_file() {
     local src="$1"
@@ -202,6 +204,20 @@ for root_dir in "${AGENT_ROOTS[@]}"; do
     copy_regular_file "${REPO_ROOT}/SKILL.md" "${orchestrator_dst}"
     new_manifest+=("skills/${NAMESPACE}/SKILL.md")
 
+    for contract_layer in "${CONTRACT_LAYERS[@]}"; do
+        if [[ -d "${REPO_ROOT}/${contract_layer}" ]]; then
+            dest_base="${root_path}/${contract_layer}/${NAMESPACE}"
+            assert_no_symlink_chain "${TARGET_ROOT}" "${dest_base}"
+
+            while IFS= read -r -d '' src_file; do
+                rel="${src_file#${REPO_ROOT}/${contract_layer}/}"
+                dst_file="${dest_base}/${rel}"
+                copy_regular_file "${src_file}" "${dst_file}"
+                new_manifest+=("${contract_layer}/${NAMESPACE}/${rel}")
+            done < <(find "${REPO_ROOT}/${contract_layer}" -maxdepth 1 -type f -name '*.json' -print0 | sort -z)
+        fi
+    done
+
     if [[ -f "${manifest_file}" && ! -L "${manifest_file}" ]]; then
         assert_no_symlink_chain "${TARGET_ROOT}" "${manifest_file}"
         real_agent_root=""
@@ -253,9 +269,9 @@ for root_dir in "${AGENT_ROOTS[@]}"; do
         assert_no_symlink_chain "${TARGET_ROOT}" "${manifest_file}"
         mkdir -p "$(dirname "${manifest_file}")"
         printf "%s\n" "${new_manifest[@]}" > "${manifest_file}"
-        echo "[OK] Synced 6-layer ${NAMESPACE} (${#new_manifest[@]} files) -> ${root_path}/*/${NAMESPACE}/"
+        echo "[OK] Synced 6-layer ${NAMESPACE} + schemas/standards (${#new_manifest[@]} files) -> ${root_path}/*/${NAMESPACE}/"
     else
-        echo "[DRY-RUN] Would sync ${#new_manifest[@]} files into ${root_path}/*/${NAMESPACE}/"
+        echo "[DRY-RUN] Would sync ${#new_manifest[@]} files (6 layers + schemas/standards) into ${root_path}/*/${NAMESPACE}/"
     fi
 
     unset new_manifest
@@ -264,5 +280,5 @@ done
 if [[ "${DRY_RUN}" == "true" ]]; then
     echo "Dry-run complete. No files were modified."
 else
-    echo "Done. All 6 cognitive layers of ${NAMESPACE} are up to date."
+    echo "Done. All 6 cognitive layers, schemas, and standards of ${NAMESPACE} are up to date."
 fi

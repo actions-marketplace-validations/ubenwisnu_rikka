@@ -1,6 +1,6 @@
 // Package rikkaguard implements the reference Deterministic Host Guard, 6-Layer Brain Loader,
 // Evidence-Based Posture Engine, Scope Gate, Dual-Canary Anti-Soft-200 Filter, OASIS SARIF v2.1.0
-// Exporter, 4D Maturity Evaluator (RIKKA-ARCH-01), and Atomic Secure HTTP Transport Adapter (RK-N01) for Rikka (v1.5.0).
+// Exporter, 4D Maturity Evaluator (RIKKA-ARCH-01), and Atomic Secure HTTP Transport Adapter (RK-N01) for Rikka (v1.5.1).
 //
 // Zero external dependencies — Go standard library only.
 package rikkaguard
@@ -33,7 +33,7 @@ import (
 )
 
 // PolicyVersion identifies the Rikka guard contract version implemented by this package.
-const PolicyVersion = "1.5.0"
+const PolicyVersion = "1.5.1"
 
 var (
 	allowedAgents  = map[string]bool{"stress": true, "va": true, "pentest": true, "analyst": true}
@@ -495,8 +495,9 @@ type DNSResolverFunc func(ctx context.Context, host string) ([]string, error)
 
 // TransportOptions configures optional DNS resolver and custom TLS trust roots for atomic requests.
 type TransportOptions struct {
-	Resolver DNSResolverFunc
-	RootCAs  *x509.CertPool
+	Resolver       DNSResolverFunc
+	RootCAs        *x509.CertPool
+	IncludeRawBody bool
 }
 
 // ValidateRequestHeaders validates custom HTTP headers fail-closed against RFC 7230 and CRLF/NUL injection (RK-N04).
@@ -1328,6 +1329,7 @@ type ScopedHTTPResponse struct {
 	Headers          map[string]string `json:"headers"`
 	Body             string            `json:"body"`
 	RedactedBody     string            `json:"redacted_body"`
+	RawBodyIncluded  bool              `json:"raw_body_included"`
 	RawSHA256        string            `json:"raw_sha256"`
 	RedactedSHA256   string            `json:"redacted_sha256"`
 }
@@ -1374,78 +1376,103 @@ func ExecuteScopedReadOnlyRequestWithOptions(
 		maxBytes = 65536
 	}
 
-	pinnedIP := desc.PinnedIPs[0]
-	pinnedAddr := net.JoinHostPort(pinnedIP, strconv.Itoa(desc.Port))
-	dialer := &net.Dialer{Timeout: timeout}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
 
-	transport := &http.Transport{
-		Proxy: nil, // Immune to ambient HTTP_PROXY / HTTPS_PROXY env vars
-		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, "tcp", pinnedAddr)
-		},
-		TLSClientConfig: &tls.Config{
-			ServerName: desc.Host,
-			MinVersion: tls.VersionTLS12,
-			RootCAs:    opts.RootCAs,
-		},
-		DisableKeepAlives:  true,
-		DisableCompression: true, // Keep raw wire bytes consistent with Python/PHP/TS for raw_sha256 parity
+	for _, pinnedIP := range desc.PinnedIPs {
+		if ctx.Err() != nil {
+			return nil, false
+		}
+		pinnedAddr := net.JoinHostPort(pinnedIP, strconv.Itoa(desc.Port))
+		dialer := &net.Dialer{}
+
+		transport := &http.Transport{
+			Proxy: nil, // Immune to ambient HTTP_PROXY / HTTPS_PROXY env vars
+			DialContext: func(dctx context.Context, network, _ string) (net.Conn, error) {
+				return dialer.DialContext(dctx, "tcp", pinnedAddr)
+			},
+			TLSClientConfig: &tls.Config{
+				ServerName: desc.Host,
+				MinVersion: tls.VersionTLS12,
+				RootCAs:    opts.RootCAs,
+			},
+			TLSHandshakeTimeout: timeout,
+			DisableKeepAlives:   true,
+			DisableCompression:  true, // Keep raw wire bytes consistent with Python/PHP/TS for raw_sha256 parity
+		}
+
+		client := &http.Client{
+			Transport: transport,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+
+		req, err := http.NewRequestWithContext(ctx, desc.Method, desc.URL, nil)
+		if err != nil {
+			transport.CloseIdleConnections()
+			return nil, false
+		}
+		req.Header.Set("User-Agent", "RikkaGuard/"+PolicyVersion)
+		req.Header.Set("Connection", "close")
+		for hk, hv := range validatedHeaders {
+			req.Header.Set(hk, hv)
+		}
+
+		resp, err := client.Do(req)
+		if err != nil {
+			transport.CloseIdleConnections()
+			var certErr x509.UnknownAuthorityError
+			var hostErr x509.HostnameError
+			var certInvalid x509.CertificateInvalidError
+			if errors.As(err, &certErr) || errors.As(err, &hostErr) || errors.As(err, &certInvalid) {
+				return nil, false
+			}
+			continue
+		}
+
+		rawBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+		_ = resp.Body.Close()
+		transport.CloseIdleConnections()
+		if readErr != nil {
+			if ctx.Err() != nil {
+				return nil, false
+			}
+			continue
+		}
+
+		respHeaders := make(map[string]string, len(resp.Header))
+		for k, vals := range resp.Header {
+			respHeaders[strings.ToLower(k)] = strings.Join(vals, ", ")
+		}
+
+		rawBody := string(rawBytes)
+		redactedBody := RedactSecrets(rawBody)
+		rawSum := sha256.Sum256(rawBytes)
+		redactedSum := sha256.Sum256([]byte(redactedBody))
+		outBody := redactedBody
+		if opts.IncludeRawBody {
+			outBody = rawBody
+		}
+
+		return &ScopedHTTPResponse{
+			URL:              desc.URL,
+			Method:           desc.Method,
+			Host:             desc.Host,
+			Port:             desc.Port,
+			PinnedIP:         pinnedIP,
+			FollowedRedirect: false,
+			StatusCode:       resp.StatusCode,
+			Headers:          respHeaders,
+			Body:             outBody,
+			RedactedBody:     redactedBody,
+			RawBodyIncluded:  opts.IncludeRawBody,
+			RawSHA256:        hex.EncodeToString(rawSum[:]),
+			RedactedSHA256:   hex.EncodeToString(redactedSum[:]),
+		}, true
 	}
-	defer transport.CloseIdleConnections()
 
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   timeout,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-
-	req, err := http.NewRequest(desc.Method, desc.URL, nil)
-	if err != nil {
-		return nil, false
-	}
-	req.Header.Set("User-Agent", "RikkaGuard/"+PolicyVersion)
-	req.Header.Set("Connection", "close")
-	for hk, hv := range validatedHeaders {
-		req.Header.Set(hk, hv)
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, false
-	}
-	defer resp.Body.Close()
-
-	rawBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
-	if err != nil {
-		return nil, false
-	}
-
-	respHeaders := make(map[string]string, len(resp.Header))
-	for k, vals := range resp.Header {
-		respHeaders[strings.ToLower(k)] = strings.Join(vals, ", ")
-	}
-
-	rawBody := string(rawBytes)
-	redactedBody := RedactSecrets(rawBody)
-	rawSum := sha256.Sum256(rawBytes)
-	redactedSum := sha256.Sum256([]byte(redactedBody))
-
-	return &ScopedHTTPResponse{
-		URL:              desc.URL,
-		Method:           desc.Method,
-		Host:             desc.Host,
-		Port:             desc.Port,
-		PinnedIP:         pinnedIP,
-		FollowedRedirect: false,
-		StatusCode:       resp.StatusCode,
-		Headers:          respHeaders,
-		Body:             rawBody,
-		RedactedBody:     redactedBody,
-		RawSHA256:        hex.EncodeToString(rawSum[:]),
-		RedactedSHA256:   hex.EncodeToString(redactedSum[:]),
-	}, true
+	return nil, false
 }
 
 // CanaryResponse models a collected HTTP probe response for Soft-200 baseline matching.

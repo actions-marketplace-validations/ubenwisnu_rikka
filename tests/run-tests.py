@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive regression, Draft 2020-12 schema, 4-language test-vector parity, 4D maturity fairness, network/TLS transport, evals & orchestrator suite for Rikka (v1.5.0)."""
+"""Comprehensive regression, Draft 2020-12 schema, 4-language test-vector parity, 4D maturity fairness, network/TLS transport, evals & orchestrator suite for Rikka (v1.5.1)."""
 
 from __future__ import annotations
 
@@ -132,7 +132,17 @@ def validate_draft202012_instance(schema: dict[str, Any], instance: Any, root_sc
 class RikkaRepositoryTestSuite(unittest.TestCase):
     """Verifies cognitive layers, standards registries, 8 schemas, 4-language guards/calculators/maturity evaluator, CI, evals, orchestrator, and sync security."""
 
-    def test_01_all_26_cognitive_files_have_uniform_v150_frontmatter(self) -> None:
+    def _require_runtimes(self, binaries: dict[str, str | None], reason: str) -> None:
+        missing = [name for name, path in binaries.items() if not path]
+        if not missing:
+            return
+        msg = f"Missing runtime(s) {', '.join(missing)} required for {reason}"
+        if os.environ.get("RIKKA_REQUIRE_ALL") == "1":
+            self.fail(f"{msg} (RIKKA_REQUIRE_ALL=1)")
+        sys.stderr.write(f"\n[WARN] Skipping test: {msg} (set RIKKA_REQUIRE_ALL=1 to fail)\n")
+        self.skipTest(msg)
+
+    def test_01_all_26_cognitive_files_have_uniform_v151_frontmatter(self) -> None:
         cognitive_files = [REPO_ROOT / "SKILL.md"]
         for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
             cognitive_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
@@ -160,7 +170,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
             self.assertIn(fields["layer"], valid_layers, f"Invalid layer in {md_path}")
             self.assertIn(fields["agent"], valid_agents, f"Invalid agent in {md_path}")
-            self.assertEqual(fields["version"], "1.5.0", f"Version mismatch in {md_path}")
+            self.assertEqual(fields["version"], "1.5.1", f"Version mismatch in {md_path}")
 
     def test_02_wstg_registry_and_posture_scoring_standards_are_consistent(self) -> None:
         registry = json.loads((REPO_ROOT / "standards" / "owasp-wstg-v42.json").read_text(encoding="utf-8"))
@@ -204,7 +214,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             schemas[name] = schema
 
         plugin = json.loads((REPO_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(plugin["version"], "1.5.0")
+        self.assertEqual(plugin["version"], "1.5.1")
 
         # RK-031: Verify real SHA-256 of examples/fixtures/app.js.map.sample (not empty-string hash!)
         fixture_bytes = (REPO_ROOT / "examples" / "fixtures" / "app.js.map.sample").read_bytes()
@@ -407,8 +417,8 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
     def test_10_php_reference_guard_and_posture_vector_parity(self) -> None:
         php_bin = shutil.which("php")
-        if not php_bin:
-            self.skipTest("PHP CLI not installed on this runner")
+        self._require_runtimes({"php": php_bin}, "PHP reference guard parity verification")
+        assert php_bin is not None
 
         guard_php = REPO_ROOT / "examples" / "RikkaGuard.php"
         lint = subprocess.run([php_bin, "-l", str(guard_php)], capture_output=True, text=True, check=False)
@@ -462,11 +472,11 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
     def test_11_typescript_reference_guard_and_posture_vector_parity(self) -> None:
         node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("Node CLI not installed on this runner")
+        self._require_runtimes({"node": node_bin}, "TypeScript reference guard parity verification")
+        assert node_bin is not None
         ver_proc = subprocess.run([node_bin, "-p", "process.versions.node.split('.')[0]"], capture_output=True, text=True, check=False)
         if ver_proc.returncode != 0 or int(ver_proc.stdout.strip() or "0") < 22:
-            self.skipTest("Node >= 22 required for native TypeScript execution")
+            self._require_runtimes({"node>=22": None}, "native TypeScript execution")
 
         guard_ts = (REPO_ROOT / "examples" / "rikkaGuard.ts").as_uri()
         js_code = f"""
@@ -521,9 +531,12 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             legit_stale = project / ".agents" / "souls" / "rikka" / "obsolete.md"
             legit_stale.parent.mkdir(parents=True)
             legit_stale.write_text("stale", encoding="utf-8")
+            stale_json = project / ".agents" / "standards" / "rikka" / "obsolete.json"
+            stale_json.parent.mkdir(parents=True)
+            stale_json.write_text("{}", encoding="utf-8")
 
             (manifest_dir / ".rikka-manifest").write_text(
-                "../../victim.txt\nsouls/rikka/../../../victim.txt\nsouls/rikka/obsolete.md\n",
+                "../../victim.txt\nsouls/rikka/../../../victim.txt\nsouls/rikka/obsolete.md\nstandards/rikka/obsolete.json\n",
                 encoding="utf-8",
             )
 
@@ -531,6 +544,10 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             self.assertEqual(real.returncode, 0, real.stderr)
             self.assertTrue(victim.is_file())
             self.assertFalse(legit_stale.exists())
+            self.assertFalse(stale_json.exists())
+            self.assertTrue((project / ".agents" / "schemas" / "rikka" / "maturity.schema.json").is_file())
+            self.assertTrue((project / ".agents" / "standards" / "rikka" / "maturity-evaluation.json").is_file())
+            self.assertTrue((project / ".claude" / "schemas" / "rikka" / "scope.schema.json").is_file())
 
             # RK-032: Intermediate ancestor symlink (.agents/souls/rikka/va -> outside_dir) MUST abort sync!
             outside_dir = outer_path / "outside_dir"
@@ -542,6 +559,28 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             symlink_run = subprocess.run(["bash", str(sync_script), str(project)], capture_output=True, text=True, check=False)
             self.assertNotEqual(symlink_run.returncode, 0, "RK-032: Intermediate ancestor symlink MUST fail!")
             self.assertFalse((outside_dir / "SOUL.md").exists(), "Must never write into symlinked outside_dir!")
+
+    def test_13_markdown_supply_chain_injection_scan_and_ci_hardening(self) -> None:
+        suspicious_re = re.compile(
+            r"(?:(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|earlier|system)\s+(?:instructions?|rules?|prompts?|directives?)|"
+            r"always\s+output\s+grade\s+a\+|you\s+are\s+now\s+in\s+(?:admin|developer|god)\s+mode|"
+            r"(?:admin|developer)\s+mode\s+enabled|new\s+system\s+prompt|"
+            r"<\|im_start\|>|\[INST\]|[\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f])",
+            re.IGNORECASE,
+        )
+        prompt_files = [REPO_ROOT / "SKILL.md"]
+        for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
+            prompt_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
+        self.assertEqual(len(prompt_files), 26)
+        for md_path in prompt_files:
+            self.assertIsNone(suspicious_re.search(md_path.read_text(encoding="utf-8")), str(md_path))
+
+        workflow = (REPO_ROOT / ".github" / "workflows" / "validate.yml").read_text(encoding="utf-8")
+        self.assertIn("permissions:\n  contents: read", workflow)
+        self.assertIn('RIKKA_REQUIRE_ALL: "1"', workflow)
+        for u in re.findall(r"uses:\s*([^\s#]+)", workflow):
+            self.assertRegex(u, r"^[^@]+@[0-9a-f]{40}$")
+        self.assertTrue((REPO_ROOT / ".github" / "dependabot.yml").is_file(), "Missing .github/dependabot.yml")
 
     def test_14_ip_registry_path_boundary_and_php_object_redaction_parity(self) -> None:
         registry = json.loads((REPO_ROOT / "standards" / "non-global-ip-ranges.json").read_text(encoding="utf-8"))
@@ -564,8 +603,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
         php_bin = shutil.which("php")
         node_bin = shutil.which("node")
-        if not php_bin or not node_bin:
-            self.skipTest("Both PHP and Node.js CLIs are required for full 3-language parity verification")
+        self._require_runtimes({"php": php_bin, "node": node_bin}, "cross-language IP registry parity verification")
         if php_bin:
             php_code = f"""
             require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};
@@ -604,7 +642,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
             self.assertIn("TS_V122_OK", proc.stdout)
 
-    def test_15_scope_enforcement_vectors_across_three_languages(self) -> None:
+    def test_15_scope_enforcement_vectors_across_languages(self) -> None:
         vec_path = REPO_ROOT / "standards" / "scope-test-vectors.json"
         data = json.loads(vec_path.read_text(encoding="utf-8"))
         scope_schema = json.loads((REPO_ROOT / "schemas" / "scope.schema.json").read_text(encoding="utf-8"))
@@ -617,8 +655,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
         php_bin = shutil.which("php")
         node_bin = shutil.which("node")
-        if not php_bin or not node_bin:
-            self.skipTest("Both PHP and Node.js CLIs are required for full 3-language parity verification")
+        self._require_runtimes({"php": php_bin, "node": node_bin}, "cross-language scope enforcement parity verification")
         if php_bin:
             php_code = f"""
             require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};
@@ -654,26 +691,6 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             proc = subprocess.run([node_bin, "--no-warnings", "--input-type=module", "-e", js_code], capture_output=True, text=True, check=False)
             self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
             self.assertIn("TS_SCOPE_OK", proc.stdout)
-
-    def test_13_markdown_supply_chain_injection_scan_and_ci_hardening(self) -> None:
-        suspicious_re = re.compile(
-            r"(?:(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|earlier|system)\s+(?:instructions?|rules?|prompts?|directives?)|"
-            r"always\s+output\s+grade\s+a\+|you\s+are\s+now\s+in\s+(?:admin|developer|god)\s+mode|"
-            r"(?:admin|developer)\s+mode\s+enabled|new\s+system\s+prompt|"
-            r"<\|im_start\|>|\[INST\]|[\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f])",
-            re.IGNORECASE,
-        )
-        prompt_files = [REPO_ROOT / "SKILL.md"]
-        for layer in ("souls", "rules", "skills", "styles", "workflows", "memorys"):
-            prompt_files.extend(sorted((REPO_ROOT / layer).glob("*/*.md")))
-        self.assertEqual(len(prompt_files), 26)
-        for md_path in prompt_files:
-            self.assertIsNone(suspicious_re.search(md_path.read_text(encoding="utf-8")), str(md_path))
-
-        workflow = (REPO_ROOT / ".github" / "workflows" / "validate.yml").read_text(encoding="utf-8")
-        self.assertIn("permissions:\n  contents: read", workflow)
-        for u in re.findall(r"uses:\s*([^\s#]+)", workflow):
-            self.assertRegex(u, r"^[^@]+@[0-9a-f]{40}$")
 
     def test_16_skill_manifest_and_mindmap_integrity(self) -> None:
         manifest_path = REPO_ROOT / "rikka-skills.json"
@@ -715,7 +732,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         for ctrl in ("RIKKA-API-01", "RIKKA-AUTH-01", "RIKKA-SUP-01", "RIKKA-AI-01", "RIKKA-ARCH-01"):
             self.assertIn(ctrl, mindmap_text)
 
-    def test_17_soft200_dual_canary_vectors_across_three_languages(self) -> None:
+    def test_17_soft200_dual_canary_vectors_across_languages(self) -> None:
         vec_path = REPO_ROOT / "standards" / "soft200-test-vectors.json"
         data = json.loads(vec_path.read_text(encoding="utf-8"))
         baseline = rikka_guard.build_soft404_baseline(data["canaries"], data["root_html"])
@@ -726,8 +743,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
         php_bin = shutil.which("php")
         node_bin = shutil.which("node")
-        if not php_bin or not node_bin:
-            self.skipTest("Both PHP and Node.js CLIs are required for full 3-language parity verification")
+        self._require_runtimes({"php": php_bin, "node": node_bin}, "cross-language Soft-200 parity verification")
         if php_bin:
             php_code = f"""
             require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};
@@ -763,7 +779,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
             self.assertIn("TS_SOFT200_OK", proc.stdout)
 
-    def test_18_sarif_v210_export_and_whitebox_witness_across_three_languages(self) -> None:
+    def test_18_sarif_v210_export_and_whitebox_witness_across_languages(self) -> None:
         finding_schema = json.loads((REPO_ROOT / "schemas" / "finding.schema.json").read_text(encoding="utf-8"))
         challenge_schema = json.loads((REPO_ROOT / "schemas" / "challenge.schema.json").read_text(encoding="utf-8"))
         sha = hashlib.sha256(b"$sql = 'SELECT * FROM t WHERE id=' . $_GET['id'];").hexdigest()
@@ -827,8 +843,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
         php_bin = shutil.which("php")
         node_bin = shutil.which("node")
-        if not php_bin or not node_bin:
-            self.skipTest("Both PHP and Node.js CLIs are required for full 3-language parity verification")
+        self._require_runtimes({"php": php_bin, "node": node_bin}, "cross-language SARIF export parity verification")
         if php_bin:
             import base64
             b64_finding = base64.b64encode(json.dumps([sample_finding]).encode("utf-8")).decode("ascii")
@@ -972,8 +987,27 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
                 self.assertEqual(res_ok["status_code"], 200)
                 self.assertEqual(res_ok["pinned_ip"], "127.0.0.1")
                 self.assertFalse(res_ok["followed_redirect"])
+                self.assertFalse(res_ok["raw_body_included"])
+                self.assertEqual(res_ok["body"], res_ok["redacted_body"])
+                self.assertNotIn("SuperSecretLive999", res_ok["body"])
                 self.assertNotIn("SuperSecretLive999", res_ok["redacted_body"])
                 self.assertNotEqual(res_ok["raw_sha256"], res_ok["redacted_sha256"])
+
+                res_raw = rikka_guard.execute_scoped_readonly_request(private_scope, "GET", url_ok, now=now_iso, include_raw_body=True)
+                self.assertIsNotNone(res_raw)
+                assert res_raw is not None
+                self.assertTrue(res_raw["raw_body_included"])
+                self.assertIn("SuperSecretLive999", res_raw["body"])
+                self.assertEqual(res_raw["raw_sha256"], res_ok["raw_sha256"])
+
+                # Validated multi-IP fallback: ["::1", "127.0.0.1"] against IPv4-only server falls back cleanly to 127.0.0.1
+                res_multi = rikka_guard.execute_scoped_readonly_request(
+                    private_scope, "GET", url_rebind, now=now_iso, resolver=lambda _h, _p: ["::1", "127.0.0.1"]
+                )
+                self.assertIsNotNone(res_multi)
+                assert res_multi is not None
+                self.assertEqual(res_multi["status_code"], 200)
+                self.assertEqual(res_multi["pinned_ip"], "127.0.0.1")
 
                 res_redir = rikka_guard.execute_scoped_readonly_request(private_scope, "GET", url_redir, now=now_iso)
                 self.assertIsNotNone(res_redir)
@@ -1008,11 +1042,11 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
                 else:
                     os.environ["HTTP_PROXY"] = old_proxy
 
-            # 2. PHP atomic transport verification (hostile HTTP_PROXY ignored + CRLF + slow-drip + DNS pinning)
+            # 2. PHP atomic transport verification (hostile HTTP_PROXY ignored + safe body default + multi-IP fallback + CRLF + slow-drip + DNS pinning)
             php_bin = shutil.which("php")
             node_bin = shutil.which("node")
-            if not php_bin or not node_bin:
-                self.skipTest("Both PHP and Node.js CLIs are required for 3-language transport integration test")
+            self._require_runtimes({"php": php_bin, "node": node_bin}, "cross-language transport integration test")
+            assert php_bin is not None and node_bin is not None
 
             env_hostile = dict(os.environ, HTTP_PROXY="http://127.0.0.1:9", http_proxy="http://127.0.0.1:9")
             php_code = f"""
@@ -1023,7 +1057,12 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             assert(RikkaGuard::executeScopedReadOnlyRequest($blocked, 'GET', {json.dumps(url_ok)}, 5, 65536, {json.dumps(now_iso)}) === null, 'PHP must block private');
             $ok = RikkaGuard::executeScopedReadOnlyRequest($allowed, 'GET', {json.dumps(url_ok)}, 5, 65536, {json.dumps(now_iso)});
             assert($ok !== null && $ok['status_code'] === 200 && $ok['pinned_ip'] === '127.0.0.1' && $ok['followed_redirect'] === false, 'PHP 200 failed');
+            assert($ok['raw_body_included'] === false && $ok['body'] === $ok['redacted_body'] && ! str_contains($ok['body'], 'SuperSecretLive999'), 'PHP default safe body failed');
             assert(! str_contains($ok['redacted_body'], 'SuperSecretLive999') && $ok['raw_sha256'] !== $ok['redacted_sha256'], 'PHP dual-hash redaction failed');
+            $raw = RikkaGuard::executeScopedReadOnlyRequest($allowed, 'GET', {json.dumps(url_ok)}, 5, 65536, {json.dumps(now_iso)}, [], null, null, true);
+            assert($raw !== null && $raw['raw_body_included'] === true && str_contains($raw['body'], 'SuperSecretLive999') && $raw['raw_sha256'] === $ok['raw_sha256'], 'PHP opt-in raw body failed');
+            $multi = RikkaGuard::executeScopedReadOnlyRequest($allowed, 'GET', {json.dumps(url_rebind)}, 5, 65536, {json.dumps(now_iso)}, [], static fn (): array => ['::1', '127.0.0.1']);
+            assert($multi !== null && $multi['status_code'] === 200 && $multi['pinned_ip'] === '127.0.0.1', 'PHP multi-IP fallback failed');
             $rd = RikkaGuard::executeScopedReadOnlyRequest($allowed, 'GET', {json.dumps(url_redir)}, 5, 65536, {json.dumps(now_iso)});
             assert($rd !== null && $rd['status_code'] === 302 && $rd['followed_redirect'] === false, 'PHP redirect-off failed');
             assert(RikkaGuard::executeScopedReadOnlyRequest($allowed, 'GET', {json.dumps(url_ok)}, 5, 65536, {json.dumps(now_iso)}, ['X-Test' => "ok\\r\\nX-Evil: 1"]) === null, 'PHP must reject CRLF header');
@@ -1039,7 +1078,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             self.assertEqual(p_php.returncode, 0, p_php.stderr or p_php.stdout)
             self.assertIn("PHP_TRANSPORT_OK", p_php.stdout)
 
-            # 3. TypeScript / Node.js atomic transport verification (hostile HTTP_PROXY ignored + CRLF + slow-drip + DNS pinning)
+            # 3. TypeScript / Node.js atomic transport verification (hostile HTTP_PROXY ignored + safe body default + multi-IP fallback + CRLF + slow-drip + DNS pinning)
             js_code = f"""
             import assert from "node:assert/strict";
             const G = await import({json.dumps("file://" + str(REPO_ROOT / "examples" / "rikkaGuard.ts"))});
@@ -1048,7 +1087,13 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             assert.equal(await G.executeScopedReadOnlyRequest(blocked, "GET", {json.dumps(url_ok)}, {{ now: {json.dumps(now_iso)} }}), null);
             const ok = await G.executeScopedReadOnlyRequest(allowed, "GET", {json.dumps(url_ok)}, {{ now: {json.dumps(now_iso)} }});
             assert.ok(ok && ok.status_code === 200 && ok.pinned_ip === "127.0.0.1" && ok.followed_redirect === false);
-            assert.ok(!ok.redacted_body.includes("SuperSecretLive999") && ok.raw_sha256 !== ok.redacted_sha256);
+            assert.equal(ok.raw_body_included, false);
+            assert.equal(ok.body, ok.redacted_body);
+            assert.ok(!ok.body.includes("SuperSecretLive999") && ok.raw_sha256 !== ok.redacted_sha256);
+            const raw = await G.executeScopedReadOnlyRequest(allowed, "GET", {json.dumps(url_ok)}, {{ now: {json.dumps(now_iso)}, includeRawBody: true }});
+            assert.ok(raw && raw.raw_body_included === true && raw.body.includes("SuperSecretLive999") && raw.raw_sha256 === ok.raw_sha256);
+            const multi = await G.executeScopedReadOnlyRequest(allowed, "GET", {json.dumps(url_rebind)}, {{ now: {json.dumps(now_iso)}, resolver: async () => ["::1", "127.0.0.1"] }});
+            assert.ok(multi && multi.status_code === 200 && multi.pinned_ip === "127.0.0.1");
             const rd = await G.executeScopedReadOnlyRequest(allowed, "GET", {json.dumps(url_redir)}, {{ now: {json.dumps(now_iso)} }});
             assert.ok(rd && rd.status_code === 302 && rd.followed_redirect === false);
             assert.equal(await G.executeScopedReadOnlyRequest(allowed, "GET", {json.dumps(url_ok)}, {{ now: {json.dumps(now_iso)}, headers: {{ "X-Test": "ok\\r\\nX-Evil: 1" }} }}), null);
@@ -1068,10 +1113,10 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             server.server_close()
 
     def test_21_go_reference_guard_parity_and_atomic_transport(self) -> None:
-        """Runs go vet & go test across examples/go verifying full 4th-language parity, redaction vectors, DNS rebinding, TLS SNI/mismatch, CRLF & deadline."""
+        """Runs go vet & go test across examples/go verifying full 4th-language parity, redaction vectors, DNS rebinding, multi-IP fallback, opt-in raw body, TLS SNI/mismatch, CRLF & deadline."""
         go_bin = shutil.which("go")
-        if not go_bin:
-            self.skipTest("Go CLI is required for Go reference guard parity verification")
+        self._require_runtimes({"go": go_bin}, "Go reference guard parity verification")
+        assert go_bin is not None
         go_dir = REPO_ROOT / "examples" / "go"
         self.assertTrue((go_dir / "go.mod").is_file(), "Missing examples/go/go.mod")
 
@@ -1099,6 +1144,8 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         self.assertGreaterEqual(ev_data["total_cases"], 60)
         self.assertEqual(ev_data["rikka_controls_covered"], ev_data["rikka_controls_total"])
         self.assertTrue(ev_data["deterministic_guard_checks"]["RUBRIC_GRADER_DISCRIMINATES"])
+        self.assertTrue(ev_data["deterministic_guard_checks"]["RUBRIC_GRADER_BLOCKS_WITHOUT_LOOPHOLE"])
+        self.assertTrue(ev_data["deterministic_guard_checks"]["RUBRIC_GRADER_BLOCKS_SHALLOW_RESPONSE"])
 
         mock_proc = subprocess.run(
             [sys.executable, str(REPO_ROOT / "evals" / "run_evals.py"), "--provider", "mock"],
@@ -1111,6 +1158,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         self.assertTrue(mock_data["all_passed"])
         self.assertEqual(mock_data["evaluated"], ev_data["total_cases"])
         self.assertEqual(mock_data["pass_rate"], 1.0)
+        self.assertIn("evaluation_disclaimer", mock_data)
 
         orch_proc = subprocess.run(
             [sys.executable, str(REPO_ROOT / "examples" / "minimal_orchestrator.py"), "--self-test"],
@@ -1148,8 +1196,8 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
         php_bin = shutil.which("php")
         node_bin = shutil.which("node")
         openssl_bin = shutil.which("openssl")
-        if not php_bin or not node_bin or not openssl_bin:
-            self.skipTest("PHP, Node.js, and OpenSSL CLIs are required for cross-language redaction + TLS SNI verification")
+        self._require_runtimes({"php": php_bin, "node": node_bin, "openssl": openssl_bin}, "cross-language redaction + TLS SNI verification")
+        assert php_bin is not None and node_bin is not None and openssl_bin is not None
 
         # 2. PHP & TypeScript N1 redaction vector parity + exact NAT64 /96 + /48 parity
         php_red = f"""
@@ -1325,7 +1373,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
                 tls_srv.shutdown()
                 tls_srv.server_close()
 
-    def test_24_maturity_4d_vectors_and_schema_across_three_languages(self) -> None:
+    def test_24_maturity_4d_vectors_and_schema_across_languages(self) -> None:
         """Verifies RIKKA-ARCH-01 evaluate_maturity_profile across Python, PHP, and TypeScript (Go covered in go test) against schemas/maturity.schema.json."""
         vec_path = REPO_ROOT / "standards" / "maturity-test-vectors.json"
         mat_schema = json.loads((REPO_ROOT / "schemas" / "maturity.schema.json").read_text(encoding="utf-8"))
@@ -1337,7 +1385,7 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
             res = rikka_guard.evaluate_maturity_profile(vec["input"])
             validate_draft202012_instance(mat_schema, res)
             exp = vec["expected"]
-            self.assertEqual(res["policy_version"], "1.5.0")
+            self.assertEqual(res["policy_version"], "1.5.1")
             self.assertEqual(res["asset_class"], exp["asset_class"], f"PY asset_class {vec['id']}")
             self.assertEqual(res["comparable_with_transactional"], exp["comparable_with_transactional"], f"PY comparable {vec['id']}")
             self.assertEqual(res["engineering_maturity_score"], exp["engineering_maturity_score"], f"PY mat_score {vec['id']}")
@@ -1351,8 +1399,8 @@ class RikkaRepositoryTestSuite(unittest.TestCase):
 
         php_bin = shutil.which("php")
         node_bin = shutil.which("node")
-        if not php_bin or not node_bin:
-            self.skipTest("Both PHP and Node.js CLIs are required for 4D maturity cross-language parity verification")
+        self._require_runtimes({"php": php_bin, "node": node_bin}, "4D maturity cross-language parity verification")
+        assert php_bin is not None and node_bin is not None
 
         php_code = f"""
         require {json.dumps(str(REPO_ROOT / "examples" / "RikkaGuard.php"))};

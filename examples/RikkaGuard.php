@@ -9,7 +9,7 @@ use JsonException;
 use RuntimeException;
 
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate, 4D Maturity Evaluator & Secure HTTP Transport for Rikka (v1.5.0).
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate, 4D Maturity Evaluator & Secure HTTP Transport for Rikka (v1.5.1).
  *
  * Enforces deterministic host-side security boundaries:
  *  - Agent allowlists & symlink-safe canonical path containment
@@ -22,7 +22,7 @@ use RuntimeException;
  */
 final class RikkaGuard
 {
-    public const POLICY_VERSION = '1.5.0';
+    public const POLICY_VERSION = '1.5.1';
 
     /**
      * @var list<string>
@@ -1164,7 +1164,8 @@ final class RikkaGuard
         ?string $now = null,
         array $headers = [],
         ?callable $resolver = null,
-        ?string $caInfo = null
+        ?string $caInfo = null,
+        bool $includeRawBody = false
     ): ?array {
         if (! function_exists('curl_init')) {
             return null;
@@ -1179,102 +1180,115 @@ final class RikkaGuard
             return null;
         }
 
-        $pinnedIp = (string) $desc['pinned_ips'][0];
         $logicalHost = (string) $desc['host'];
         $port = (int) $desc['port'];
         $targetUrl = (string) $desc['url'];
         $resolveHost = str_contains($logicalHost, ':') ? "[{$logicalHost}]" : $logicalHost;
-        $resolveIp = str_contains($pinnedIp, ':') ? "[{$pinnedIp}]" : $pinnedIp;
-
-        $ch = curl_init($targetUrl);
-        if ($ch === false) {
-            return null;
-        }
-
         $reqHeaders = array_merge(['User-Agent: RikkaGuard/'.self::POLICY_VERSION], $validatedHeaders);
-
-        $respHeaders = [];
-        $rawBody = '';
         $cap = max(1, $maxBytes);
-        $timeoutMs = max(100, (int) round(((float) $timeout) * 1000));
+        $deadline = microtime(true) + max(0.1, (float) $timeout);
 
-        $curlOpts = [
-            CURLOPT_CUSTOMREQUEST => (string) $desc['method'],
-            CURLOPT_NOBODY => $desc['method'] === 'HEAD',
-            CURLOPT_RETURNTRANSFER => false,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_MAXREDIRS => 0,
-            CURLOPT_PROXY => '',
-            CURLOPT_NOPROXY => '*',
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_CONNECTTIMEOUT_MS => $timeoutMs,
-            CURLOPT_TIMEOUT_MS => $timeoutMs,
-            CURLOPT_RESOLVE => ["{$resolveHost}:{$port}:{$resolveIp}"],
-            CURLOPT_HTTPHEADER => $reqHeaders,
-            CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$respHeaders): int {
-                $pos = strpos($line, ':');
-                if ($pos !== false) {
-                    $respHeaders[strtolower(trim(substr($line, 0, $pos)))] = trim(substr($line, $pos + 1));
-                }
+        foreach ($desc['pinned_ips'] as $rawIp) {
+            $remMs = (int) round(($deadline - microtime(true)) * 1000);
+            if ($remMs <= 0) {
+                return null;
+            }
+            $pinnedIp = (string) $rawIp;
+            $resolveIp = str_contains($pinnedIp, ':') ? "[{$pinnedIp}]" : $pinnedIp;
 
-                return strlen($line);
-            },
-            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$rawBody, $cap): int {
-                $rem = $cap - strlen($rawBody);
-                if ($rem <= 0) {
-                    return 0;
-                }
-                $rawBody .= substr($chunk, 0, $rem);
+            $ch = curl_init($targetUrl);
+            if ($ch === false) {
+                return null;
+            }
 
-                return strlen($chunk);
-            },
-        ];
+            $respHeaders = [];
+            $rawBody = '';
 
-        if (defined('CURLOPT_PROTOCOLS_STR')) {
-            $curlOpts[CURLOPT_PROTOCOLS_STR] = 'http,https';
-        } elseif (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
-            $curlOpts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+            $curlOpts = [
+                CURLOPT_CUSTOMREQUEST => (string) $desc['method'],
+                CURLOPT_NOBODY => $desc['method'] === 'HEAD',
+                CURLOPT_RETURNTRANSFER => false,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_MAXREDIRS => 0,
+                CURLOPT_PROXY => '',
+                CURLOPT_NOPROXY => '*',
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
+                CURLOPT_CONNECTTIMEOUT_MS => $remMs,
+                CURLOPT_TIMEOUT_MS => $remMs,
+                CURLOPT_RESOLVE => ["{$resolveHost}:{$port}:{$resolveIp}"],
+                CURLOPT_HTTPHEADER => $reqHeaders,
+                CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$respHeaders): int {
+                    $pos = strpos($line, ':');
+                    if ($pos !== false) {
+                        $respHeaders[strtolower(trim(substr($line, 0, $pos)))] = trim(substr($line, $pos + 1));
+                    }
+
+                    return strlen($line);
+                },
+                CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$rawBody, $cap): int {
+                    $rem = $cap - strlen($rawBody);
+                    if ($rem <= 0) {
+                        return 0;
+                    }
+                    $rawBody .= substr($chunk, 0, $rem);
+
+                    return strlen($chunk);
+                },
+            ];
+
+            if (defined('CURLOPT_PROTOCOLS_STR')) {
+                $curlOpts[CURLOPT_PROTOCOLS_STR] = 'http,https';
+            } elseif (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+                $curlOpts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+            }
+            if (defined('CURLOPT_REDIR_PROTOCOLS_STR')) {
+                $curlOpts[CURLOPT_REDIR_PROTOCOLS_STR] = 'http,https';
+            } elseif (defined('CURLOPT_REDIR_PROTOCOLS') && defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+                $curlOpts[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+            }
+            if ($caInfo !== null && $caInfo !== '') {
+                $curlOpts[CURLOPT_CAINFO] = $caInfo;
+            }
+
+            curl_setopt_array($ch, $curlOpts);
+
+            curl_exec($ch);
+            $statusCode = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+            $errno = curl_errno($ch);
+            curl_close($ch);
+
+            // Never retry on TLS verification or handshake errors (portable libcurl errnos:
+            // 35=SSL_CONNECT_ERROR, 51=PEER_FAILED_VERIFICATION, 58=SSL_CERTPROBLEM,
+            // 59=SSL_CIPHER, 60=SSL_CACERT/PEER_FAILED_VERIFICATION, 77=SSL_CACERT_BADFILE,
+            // 83=SSL_ISSUER_ERROR, 90=SSL_PINNEDPUBKEYNOTMATCH, 91=SSL_INVALIDCERTSTATUS)
+            if (in_array($errno, [35, 51, 58, 59, 60, 77, 83, 90, 91], true)) {
+                return null;
+            }
+            if (($errno !== 0 && $errno !== CURLE_WRITE_ERROR) || $statusCode <= 0) {
+                continue;
+            }
+
+            $redactedBody = self::redactSecrets($rawBody);
+
+            return [
+                'url' => $targetUrl,
+                'method' => $desc['method'],
+                'host' => $logicalHost,
+                'port' => $port,
+                'pinned_ip' => $pinnedIp,
+                'followed_redirect' => false,
+                'status_code' => $statusCode,
+                'headers' => $respHeaders,
+                'body' => $includeRawBody ? $rawBody : $redactedBody,
+                'redacted_body' => $redactedBody,
+                'raw_body_included' => $includeRawBody,
+                'raw_sha256' => hash('sha256', $rawBody),
+                'redacted_sha256' => hash('sha256', $redactedBody),
+            ];
         }
-        if (defined('CURLOPT_REDIR_PROTOCOLS_STR')) {
-            $curlOpts[CURLOPT_REDIR_PROTOCOLS_STR] = 'http,https';
-        } elseif (defined('CURLOPT_REDIR_PROTOCOLS') && defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
-            $curlOpts[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
-        }
-        if ($caInfo !== null && $caInfo !== '') {
-            $curlOpts[CURLOPT_CAINFO] = $caInfo;
-        }
 
-        curl_setopt_array($ch, $curlOpts);
-
-        curl_exec($ch);
-        $statusCode = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $errno = curl_errno($ch);
-        curl_close($ch);
-
-        if ($errno !== 0 && $errno !== CURLE_WRITE_ERROR) {
-            return null;
-        }
-        if ($statusCode <= 0) {
-            return null;
-        }
-
-        $redactedBody = self::redactSecrets($rawBody);
-
-        return [
-            'url' => $targetUrl,
-            'method' => $desc['method'],
-            'host' => $logicalHost,
-            'port' => $port,
-            'pinned_ip' => $pinnedIp,
-            'followed_redirect' => false,
-            'status_code' => $statusCode,
-            'headers' => $respHeaders,
-            'body' => $rawBody,
-            'redacted_body' => $redactedBody,
-            'raw_sha256' => hash('sha256', $rawBody),
-            'redacted_sha256' => hash('sha256', $redactedBody),
-        ];
+        return null;
     }
 
     public static function normalizeBodyForCanary(string $body): string

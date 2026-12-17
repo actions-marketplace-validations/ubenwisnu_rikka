@@ -6,7 +6,7 @@ description: >
 layer: rules
 agent: analyst
 enforcement: immutable
-version: 1.5.0
+version: 1.5.1
 last_updated: 2026-12-17
 ---
 

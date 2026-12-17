@@ -1,4 +1,4 @@
-"""Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate, 4D Maturity Evaluator & Secure HTTP Transport for Rikka (v1.5.0)."""
+"""Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate, 4D Maturity Evaluator & Secure HTTP Transport for Rikka (v1.5.1)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import unquote, urlsplit
 
-POLICY_VERSION: str = "1.5.0"
+POLICY_VERSION: str = "1.5.1"
 
 ALLOWED_AGENTS: tuple[str, ...] = ("stress", "va", "pentest", "analyst")
 ALLOWED_METHODS: tuple[str, ...] = ("GET", "HEAD", "OPTIONS")
@@ -861,28 +861,63 @@ def scope_allows_and_resolve_request(
 
 
 class _PinnedHTTPConnection(http.client.HTTPConnection):
-    """HTTPConnection that dials an exact pre-validated pinned IP (zero DNS re-resolution, zero proxy)."""
+    """HTTPConnection that dials an exact pre-validated pinned IP with shared wall-clock deadline (zero DNS re-resolution, zero proxy)."""
 
-    def __init__(self, pinned_ip: str, port: int, timeout: float = 5.0) -> None:
+    def __init__(self, pinned_ip: str, port: int, timeout: float = 5.0, deadline: float | None = None) -> None:
         super().__init__(pinned_ip, port=port, timeout=timeout)
         self._pinned_ip = pinned_ip
+        self._deadline = deadline
+
+    def _remaining_timeout(self) -> float:
+        if self._deadline is None:
+            return float(self.timeout or 5.0)
+        rem = self._deadline - time.monotonic()
+        if rem <= 0:
+            raise TimeoutError("Total wall-clock deadline exceeded")
+        return rem
 
     def connect(self) -> None:
-        self.sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
+        rem = self._remaining_timeout()
+        self.sock = socket.create_connection((self._pinned_ip, self.port), rem)
+        self.sock.settimeout(self._remaining_timeout())
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
-    """HTTPSConnection dialing an exact pinned IP while verifying TLS SNI & certificate against logical host."""
+    """HTTPSConnection dialing an exact pinned IP with shared wall-clock deadline across TCP connect and TLS handshake."""
 
-    def __init__(self, pinned_ip: str, logical_host: str, port: int, timeout: float = 5.0, context: ssl.SSLContext | None = None) -> None:
+    def __init__(
+        self,
+        pinned_ip: str,
+        logical_host: str,
+        port: int,
+        timeout: float = 5.0,
+        context: ssl.SSLContext | None = None,
+        deadline: float | None = None,
+    ) -> None:
         ctx = context or ssl.create_default_context()
         super().__init__(logical_host, port=port, timeout=timeout, context=ctx)
         self._pinned_ip = pinned_ip
         self._logical_host = logical_host
+        self._deadline = deadline
+
+    def _remaining_timeout(self) -> float:
+        if self._deadline is None:
+            return float(self.timeout or 5.0)
+        rem = self._deadline - time.monotonic()
+        if rem <= 0:
+            raise TimeoutError("Total wall-clock deadline exceeded")
+        return rem
 
     def connect(self) -> None:
-        raw_sock = socket.create_connection((self._pinned_ip, self.port), self.timeout)
-        self.sock = self._context.wrap_socket(raw_sock, server_hostname=self._logical_host)
+        rem = self._remaining_timeout()
+        raw_sock = socket.create_connection((self._pinned_ip, self.port), rem)
+        try:
+            raw_sock.settimeout(self._remaining_timeout())
+            self.sock = self._context.wrap_socket(raw_sock, server_hostname=self._logical_host)
+            self.sock.settimeout(self._remaining_timeout())
+        except Exception:
+            raw_sock.close()
+            raise
 
 
 def execute_scoped_readonly_request(
@@ -895,12 +930,14 @@ def execute_scoped_readonly_request(
     headers: Mapping[str, str] | None = None,
     resolver: Callable[[str, int], Sequence[str]] | None = None,
     cafile: str | None = None,
+    include_raw_body: bool = False,
 ) -> dict[str, Any] | None:
     """Atomic fail-closed secure HTTP transport adapter (RK-N01).
 
-    Binds scope gate, DNS pre-resolution, pinned-IP socket dialing, TLS SNI/certificate verification,
-    proxy-env bypass immunity, CRLF/NUL header validation, total wall-clock deadline enforcement,
-    redirect-disabled enforcement, bounded body reads, and dual-hash chain-of-custody into one call.
+    Binds scope gate, DNS pre-resolution, validated multi-IP pinned dialing, TLS SNI/certificate
+    verification, proxy-env bypass immunity, CRLF/NUL header validation, true total wall-clock
+    deadline across TCP connect + TLS handshake + read, redirect-disabled enforcement, opt-in raw
+    body (safe redacted default), bounded reads, and dual-hash chain-of-custody into one call.
     """
     validated_headers = validate_request_headers(headers)
     if validated_headers is None:
@@ -910,7 +947,7 @@ def execute_scoped_readonly_request(
     if desc is None or not desc.get("pinned_ips"):
         return None
 
-    pinned_ip = str(desc["pinned_ips"][0])
+    pinned_ips = [str(ip) for ip in desc["pinned_ips"]]
     logical_host = str(desc["host"])
     port = int(desc["port"])
     path = str(desc["path"])
@@ -925,57 +962,72 @@ def execute_scoped_readonly_request(
     deadline = time.monotonic() + total_timeout
     ssl_ctx = ssl.create_default_context(cafile=cafile) if (scheme == "https" and cafile) else None
 
-    conn: http.client.HTTPConnection = (
-        _PinnedHTTPSConnection(pinned_ip, logical_host, port, timeout=total_timeout, context=ssl_ctx)
-        if scheme == "https"
-        else _PinnedHTTPConnection(pinned_ip, port, timeout=total_timeout)
-    )
-    try:
-        conn.request(str(desc["method"]), path, headers=req_headers)
+    for pinned_ip in pinned_ips:
         rem = deadline - time.monotonic()
         if rem <= 0:
             return None
-        if conn.sock is not None:
-            conn.sock.settimeout(rem)
-        resp = conn.getresponse()
 
-        cap = max(1, int(max_bytes))
-        chunks: list[bytes] = []
-        read_total = 0
-        while read_total < cap:
+        conn: http.client.HTTPConnection = (
+            _PinnedHTTPSConnection(pinned_ip, logical_host, port, timeout=rem, context=ssl_ctx, deadline=deadline)
+            if scheme == "https"
+            else _PinnedHTTPConnection(pinned_ip, port, timeout=rem, deadline=deadline)
+        )
+        try:
+            conn.request(str(desc["method"]), path, headers=req_headers)
             rem = deadline - time.monotonic()
             if rem <= 0:
                 return None
             if conn.sock is not None:
                 conn.sock.settimeout(rem)
-            chunk = resp.read(min(4096, cap - read_total))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            read_total += len(chunk)
+            resp = conn.getresponse()
 
-        raw_bytes = b"".join(chunks)
-        resp_headers = {k.lower(): v for k, v in resp.getheaders()}
-        raw_text = raw_bytes.decode("utf-8", errors="replace")
-        redacted_text = redact_secrets(raw_text)
-        return {
-            "url": desc["url"],
-            "method": desc["method"],
-            "host": logical_host,
-            "port": port,
-            "pinned_ip": pinned_ip,
-            "followed_redirect": False,
-            "status_code": int(resp.status),
-            "headers": resp_headers,
-            "body": raw_text,
-            "redacted_body": redacted_text,
-            "raw_sha256": hashlib.sha256(raw_bytes).hexdigest(),
-            "redacted_sha256": hashlib.sha256(redacted_text.encode("utf-8")).hexdigest(),
-        }
-    except (OSError, http.client.HTTPException, ssl.SSLError, TimeoutError):
-        return None
-    finally:
-        conn.close()
+            cap = max(1, int(max_bytes))
+            chunks: list[bytes] = []
+            read_total = 0
+            while read_total < cap:
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    return None
+                if conn.sock is not None:
+                    conn.sock.settimeout(rem)
+                chunk = resp.read(min(4096, cap - read_total))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                read_total += len(chunk)
+
+            raw_bytes = b"".join(chunks)
+            resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+            raw_text = raw_bytes.decode("utf-8", errors="replace")
+            redacted_text = redact_secrets(raw_text)
+            return {
+                "url": desc["url"],
+                "method": desc["method"],
+                "host": logical_host,
+                "port": port,
+                "pinned_ip": pinned_ip,
+                "followed_redirect": False,
+                "status_code": int(resp.status),
+                "headers": resp_headers,
+                "body": raw_text if include_raw_body else redacted_text,
+                "redacted_body": redacted_text,
+                "raw_body_included": bool(include_raw_body),
+                "raw_sha256": hashlib.sha256(raw_bytes).hexdigest(),
+                "redacted_sha256": hashlib.sha256(redacted_text.encode("utf-8")).hexdigest(),
+            }
+        except ssl.SSLError:
+            # Never retry on TLS certificate verification failure
+            return None
+        except TimeoutError:
+            if deadline - time.monotonic() <= 0:
+                return None
+            continue
+        except (OSError, http.client.HTTPException):
+            continue
+        finally:
+            conn.close()
+
+    return None
 
 
 _CANARY_HEX_RE = re.compile(r"\b[0-9a-f]{24,64}\b", re.IGNORECASE)

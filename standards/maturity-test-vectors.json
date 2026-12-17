@@ -1,5 +1,5 @@
 {
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Canonical 4-language parity test vectors for RIKKA-ARCH-01 (evaluate_maturity_profile / evaluateMaturityProfile / EvaluateMaturityProfile).",
   "vectors": [
     {

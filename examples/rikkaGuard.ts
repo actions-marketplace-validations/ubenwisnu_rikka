@@ -1,5 +1,5 @@
 /**
- * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate, 4D Maturity Evaluator & Secure HTTP Transport for Rikka (v1.5.0) — TypeScript / Node.js.
+ * Reference Deterministic Host Guard, 6-Layer Brain Loader, Posture Engine, Scope Gate, 4D Maturity Evaluator & Secure HTTP Transport for Rikka (v1.5.1) — TypeScript / Node.js.
  */
 
 import { createHash } from "node:crypto";
@@ -11,7 +11,7 @@ import { isIP } from "node:net";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const POLICY_VERSION = "1.5.0";
+export const POLICY_VERSION = "1.5.1";
 
 export type AgentKey = "stress" | "va" | "pentest" | "analyst";
 export type SafeHttpMethod = "GET" | "HEAD" | "OPTIONS";
@@ -898,15 +898,17 @@ export interface ScopedHttpResponse {
   headers: Record<string, string>;
   body: string;
   redacted_body: string;
+  raw_body_included: boolean;
   raw_sha256: string;
   redacted_sha256: string;
 }
 
 /**
  * Atomic fail-closed secure HTTP transport adapter (RK-N01).
- * Binds scope gate, DNS pre-resolution, pinned-IP dialing, TLS SNI verification, proxy immunity,
- * CRLF/NUL header validation, hard wall-clock total deadline, redirect-disabled enforcement,
- * bounded body reads, and dual-hash chain-of-custody.
+ * Binds scope gate, DNS pre-resolution, validated multi-IP pinned dialing, TLS SNI verification,
+ * proxy immunity, CRLF/NUL header validation, hard wall-clock total deadline across connect/TLS/read,
+ * redirect-disabled enforcement, opt-in raw body (safe redacted default), bounded body reads, and
+ * dual-hash chain-of-custody.
  */
 export async function executeScopedReadOnlyRequest(
   scope: ScopeManifest,
@@ -919,6 +921,7 @@ export async function executeScopedReadOnlyRequest(
     headers?: Record<string, string>;
     resolver?: (host: string) => Promise<string[]>;
     ca?: string | Buffer;
+    includeRawBody?: boolean;
   } = {},
 ): Promise<ScopedHttpResponse | null> {
   const validatedHeaders = validateRequestHeaders(options.headers);
@@ -927,8 +930,6 @@ export async function executeScopedReadOnlyRequest(
   const desc = await scopeAllowsAndResolveRequest(scope, method, url, options.now, options.resolver);
   if (!desc || desc.pinned_ips.length === 0) return null;
 
-  const pinnedIp = desc.pinned_ips[0];
-  const family = isIP(pinnedIp) === 6 ? 6 : 4;
   const parsed = new URL(desc.url);
   const isHttps = parsed.protocol === "https:";
   const defaultPort = isHttps ? 443 : 80;
@@ -942,111 +943,133 @@ export async function executeScopedReadOnlyRequest(
 
   const maxBytes = Math.max(1, options.maxBytes ?? 65536);
   const timeoutMs = Math.max(100, options.timeoutMs ?? 5000);
+  const deadline = Date.now() + timeoutMs;
+  const includeRawBody = Boolean(options.includeRawBody);
 
-  return new Promise<ScopedHttpResponse | null>((resolve) => {
-    let settled = false;
-    let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
-    const settle = (val: ScopedHttpResponse | null): void => {
-      if (settled) return;
-      settled = true;
-      if (deadlineTimer !== null) {
-        clearTimeout(deadlineTimer);
-        deadlineTimer = null;
-      }
-      resolve(val);
-    };
+  const attemptSingleIp = (
+    pinnedIp: string,
+    remMs: number,
+  ): Promise<{ resp: ScopedHttpResponse | null; tlsFatal: boolean }> =>
+    new Promise((resolve) => {
+      const family = isIP(pinnedIp) === 6 ? 6 : 4;
+      let settled = false;
+      let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+      const settle = (resp: ScopedHttpResponse | null, tlsFatal = false): void => {
+        if (settled) return;
+        settled = true;
+        if (deadlineTimer !== null) {
+          clearTimeout(deadlineTimer);
+          deadlineTimer = null;
+        }
+        resolve({ resp, tlsFatal });
+      };
 
-    const pinnedLookup = (
-      _hostname: string,
-      opts: unknown,
-      cb: (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void,
-    ): void => {
-      const wantAll = typeof opts === "object" && opts !== null && Boolean((opts as { all?: boolean }).all);
-      if (wantAll) {
-        cb(null, [{ address: pinnedIp, family }]);
-      } else {
-        cb(null, pinnedIp, family);
-      }
-    };
+      const pinnedLookup = (
+        _hostname: string,
+        opts: unknown,
+        cb: (err: NodeJS.ErrnoException | null, address: unknown, family?: number) => void,
+      ): void => {
+        const wantAll = typeof opts === "object" && opts !== null && Boolean((opts as { all?: boolean }).all);
+        if (wantAll) {
+          cb(null, [{ address: pinnedIp, family }]);
+        } else {
+          cb(null, pinnedIp, family);
+        }
+      };
 
-    const transport = isHttps ? https : http;
-    const req = transport.request(
-      {
-        protocol: parsed.protocol,
-        hostname: desc.host,
-        port: desc.port,
-        path: desc.path,
-        method: desc.method,
-        headers: reqHeaders,
-        agent: false,
-        lookup: pinnedLookup as http.RequestOptions["lookup"],
-        ...(isHttps
-          ? { servername: desc.host, rejectUnauthorized: true, ...(options.ca ? { ca: options.ca } : {}) }
-          : {}),
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        let total = 0;
-        let truncatedByCap = false;
-        const finish = (): void => {
-          if (settled) return;
-          const rawBuf = Buffer.concat(chunks);
-          const rawText = rawBuf.toString("utf8");
-          const redactedText = redactSecrets(rawText);
-          const respHeaders: Record<string, string> = {};
-          for (const [k, v] of Object.entries(res.headers)) {
-            if (typeof v === "string") respHeaders[k.toLowerCase()] = v;
-            else if (Array.isArray(v)) respHeaders[k.toLowerCase()] = v.join(", ");
-          }
-          settle({
-            url: desc.url,
-            method: desc.method,
-            host: desc.host,
-            port: desc.port,
-            pinned_ip: pinnedIp,
-            followed_redirect: false,
-            status_code: res.statusCode ?? 0,
-            headers: respHeaders,
-            body: rawText,
-            redacted_body: redactedText,
-            raw_sha256: createHash("sha256").update(rawBuf).digest("hex"),
-            redacted_sha256: createHash("sha256").update(redactedText, "utf8").digest("hex"),
+      const transport = isHttps ? https : http;
+      const req = transport.request(
+        {
+          protocol: parsed.protocol,
+          hostname: desc.host,
+          port: desc.port,
+          path: desc.path,
+          method: desc.method,
+          headers: reqHeaders,
+          agent: false,
+          lookup: pinnedLookup as http.RequestOptions["lookup"],
+          ...(isHttps
+            ? { servername: desc.host, rejectUnauthorized: true, ...(options.ca ? { ca: options.ca } : {}) }
+            : {}),
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          let total = 0;
+          let truncatedByCap = false;
+          const finish = (): void => {
+            if (settled) return;
+            const rawBuf = Buffer.concat(chunks);
+            const rawText = rawBuf.toString("utf8");
+            const redactedText = redactSecrets(rawText);
+            const respHeaders: Record<string, string> = {};
+            for (const [k, v] of Object.entries(res.headers)) {
+              if (typeof v === "string") respHeaders[k.toLowerCase()] = v;
+              else if (Array.isArray(v)) respHeaders[k.toLowerCase()] = v.join(", ");
+            }
+            settle({
+              url: desc.url,
+              method: desc.method,
+              host: desc.host,
+              port: desc.port,
+              pinned_ip: pinnedIp,
+              followed_redirect: false,
+              status_code: res.statusCode ?? 0,
+              headers: respHeaders,
+              body: includeRawBody ? rawText : redactedText,
+              redacted_body: redactedText,
+              raw_body_included: includeRawBody,
+              raw_sha256: createHash("sha256").update(rawBuf).digest("hex"),
+              redacted_sha256: createHash("sha256").update(redactedText, "utf8").digest("hex"),
+            });
+          };
+          res.on("data", (chunk: Buffer) => {
+            const rem = maxBytes - total;
+            if (rem <= 0) {
+              truncatedByCap = true;
+              res.destroy();
+              return;
+            }
+            chunks.push(chunk.subarray(0, rem));
+            total += Math.min(chunk.length, rem);
+            if (total >= maxBytes) {
+              truncatedByCap = true;
+              res.destroy();
+            }
           });
-        };
-        res.on("data", (chunk: Buffer) => {
-          const rem = maxBytes - total;
-          if (rem <= 0) {
-            truncatedByCap = true;
-            res.destroy();
-            return;
-          }
-          chunks.push(chunk.subarray(0, rem));
-          total += Math.min(chunk.length, rem);
-          if (total >= maxBytes) {
-            truncatedByCap = true;
-            res.destroy();
-          }
-        });
-        res.on("end", finish);
-        res.on("close", () => {
-          if (truncatedByCap) finish();
-        });
-        res.on("error", () => settle(null));
-      },
-    );
+          res.on("end", finish);
+          res.on("close", () => {
+            if (truncatedByCap) finish();
+          });
+          res.on("error", () => settle(null));
+        },
+      );
 
-    deadlineTimer = setTimeout(() => {
-      req.destroy(new Error("Total request deadline exceeded"));
-      settle(null);
-    }, timeoutMs);
+      deadlineTimer = setTimeout(() => {
+        req.destroy(new Error("Total request deadline exceeded"));
+        settle(null);
+      }, remMs);
 
-    req.setTimeout(timeoutMs, () => {
-      req.destroy(new Error("Socket idle timeout"));
-      settle(null);
+      req.setTimeout(remMs, () => {
+        req.destroy(new Error("Socket idle timeout"));
+        settle(null);
+      });
+      req.on("error", (err: NodeJS.ErrnoException) => {
+        const code = String(err.code ?? "");
+        const isTlsErr = code.startsWith("ERR_TLS") || code.includes("CERT") || code.includes("DEPTH_ZERO");
+        settle(null, isTlsErr);
+      });
+      req.end();
     });
-    req.on("error", () => settle(null));
-    req.end();
-  });
+
+  for (const pinnedIp of desc.pinned_ips) {
+    const remMs = deadline - Date.now();
+    if (remMs <= 0) return null;
+    const { resp, tlsFatal } = await attemptSingleIp(pinnedIp, remMs);
+    if (resp !== null) return resp;
+    if (tlsFatal) return null;
+  }
+
+  return null;
 }
 
 export interface HttpSample {

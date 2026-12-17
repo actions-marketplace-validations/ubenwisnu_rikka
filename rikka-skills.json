@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "name": "rikka",
   "display_name": "Rikka — 6-Layer Cognitive Security Audit Testing Framework",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "license": "MIT",
   "author": "Uben Wisnu",
   "repository": "https://github.com/ubenwisnu/rikka",

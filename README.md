@@ -14,16 +14,16 @@
   <a href="examples/case-study-walkthrough.md">Studi Kasus</a> &nbsp;·&nbsp;
   <a href="MINDMAP.md">Mindmap</a> &nbsp;·&nbsp;
   <a href="rikka-skills.json">Manifest</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v1.5.0</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">v1.5.1</a> &nbsp;·&nbsp;
   <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml"><img src="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml/badge.svg" alt="Validasi CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/lisensi-MIT-228AD6.svg?style=flat-square" alt="Lisensi MIT"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/rilis-v1.5.0-EC1B7C.svg?style=flat-square" alt="Rilis v1.5.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/rilis-v1.5.1-EC1B7C.svg?style=flat-square" alt="Rilis v1.5.1"></a>
   <a href="#mulai-cepat--integrasi-4-bahasa"><img src="https://img.shields.io/badge/host_guard-Python%20%7C%20PHP%20%7C%20TS%20%7C%20Go-7B2CBF.svg?style=flat-square" alt="Host Guard 4 Bahasa"></a>
-  <a href="evals/cases.jsonl"><img src="https://img.shields.io/badge/evals-60_skenario-228AD6.svg?style=flat-square" alt="60 Skenario Evaluasi"></a>
+  <a href="evals/cases.jsonl"><img src="https://img.shields.io/badge/evals-60_rubrik_evaluasi-228AD6.svg?style=flat-square" alt="60 Rubrik Evaluasi"></a>
   <a href="memorys/attack-taxonomy/MEMORY.md"><img src="https://img.shields.io/badge/taksonomi-32_kelas_serangan-EC1B7C.svg?style=flat-square" alt="Taksonomi 32 Kelas Serangan"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/eksekusi-non--destruktif-0D9488.svg?style=flat-square" alt="Eksekusi Non-Destruktif"></a>
   <a href="https://github.com/sponsors/ubenwisnu"><img src="https://img.shields.io/badge/sponsor-%E2%9D%A4-EA4AAA.svg?style=flat-square" alt="GitHub Sponsors"></a>
@@ -42,11 +42,11 @@
 # 1. Pasang sebagai skill agen AI (Claude Code, Antigravity, Cursor, Gemini CLI, Codex)
 npx skills add ubenwisnu/rikka
 
-# 2. Atau sinkronkan penuh 26 berkas kognitif ke proyek Anda (pemeriksaan symlink seluruh ancestor)
+# 2. Atau sinkronkan penuh 26 berkas kognitif + schemas/ + standards/ ke proyek Anda (pemeriksaan symlink seluruh ancestor)
 ./scripts/sync-to-project.sh /path/ke/proyek-anda --all-dirs
 
-# 3. Validasi penuh 4 bahasa (Python + PHP + Node.js + Go) + 24 uji regresi, 4D maturity, DNS pinning, TLS SNI & redaksi
-./scripts/validate.sh
+# 3. Validasi penuh 4 bahasa (Python + PHP + Node.js + Go) + 24 uji regresi, 4D maturity, DNS pinning, TLS SNI, multi-IP fallback & redaksi
+RIKKA_REQUIRE_ALL=1 ./scripts/validate.sh
 
 # 4. Coba Pipeline Kolektor & Opsional LLM Referensi (self-test lokal tanpa ketergantungan eksternal)
 python3 examples/minimal_orchestrator.py --self-test
@@ -70,7 +70,7 @@ Berkas kognitif Rikka dapat dipasang sebagai *skill* di **Claude Code, Google An
 | **Standar & 8 JSON Schema** | `standards/{owasp-wstg-v42,mutating-tokens,posture-scoring,maturity-evaluation,ip-request-test-vectors,posture-test-vectors,maturity-test-vectors}.json` dan `schemas/{scope,assess,challenge,finding,posture,maturity,stress-report,analyst-report}.schema.json`. |
 | **Model Evaluasi Adil 4-Dimensi (`RIKKA-ARCH-01`)** | Mengklasifikasikan aset secara objektif (`C0`–`C3` *apple-to-apple* tanpa spekulasi biaya/brand), memisahkan **Higiene Kerentanan (`N/A != 100%`)** vs. **Kematangan Rekayasa Keamanan (`L0`–`L3`)** (penalti penyelewengan *framework*), mengukur **Ketahanan Ancaman Otomatis/AI** (`critical_exposure`–`resilient`), serta mengeluarkan vonis deterministik **`production_fitness`** & **`remediation_strategy`** (`rebuild_or_decommission` / `refactor_and_harden` / `patch_and_harden` / `maintain_and_monitor`) identik di 4 bahasa (`evaluateMaturityProfile`). |
 | **Provenance Bukti Ketat** | Status `confirmed` (`challenge.schema.json`) dan `verified` (`finding.schema.json`) **menolak teks bebas** dan mewajibkan objek `evidenceProvenance` terstruktur ber-`sha256`. |
-| **Guard, Transport & Kalkulator 4 Bahasa** | `examples/{RikkaGuard.php,rikka_guard.py,rikkaGuard.ts,go/rikka_guard.go}` menegakkan metode `GET`/`HEAD`/`OPTIONS`, *port allowlist* (`[80, 443]`), blokir IP non-global IANA termasuk **NAT64 `64:ff9b::/96` & `64:ff9b:1::/48`**, IPv4-mapped IPv6 `::ffff:...`, CGNAT, oktal/desimal/hex, *path guard* inklusif `~` (`/config.php~`), **redaksi key sadar camelCase + subpohon/non-string** (`standards/redaction-test-vectors.json`) sambil mempertahankan metadata audit aman (`cookie_flags`/`session_id_rotated`/`max_tokens`), validasi header RFC 7230 anti-CRLF/NUL, pemangkasan JSON terukur ketat `<= max_payload_bytes`, *session nonce* telemetri, `calculatePostureScore()` berbasis bukti, `scopeAllowsAndResolveRequest()`, serta **Secure HTTP Transport Adapter atomik (`executeScopedReadOnlyRequest`)** dengan *pinned-IP dialing*, verifikasi TLS SNI/sertifikat, batas *wall-clock deadline* total, imunitas `HTTP_PROXY`, `follow_redirects: false`, dan *dual-hash chain-of-custody* (`raw_sha256` & `redacted_sha256`). |
+| **Guard, Transport & Kalkulator 4 Bahasa** | `examples/{RikkaGuard.php,rikka_guard.py,rikkaGuard.ts,go/rikka_guard.go}` menegakkan metode `GET`/`HEAD`/`OPTIONS`, *port allowlist* (`[80, 443]`), blokir IP non-global IANA termasuk **NAT64 `64:ff9b::/96` & `64:ff9b:1::/48`**, IPv4-mapped IPv6 `::ffff:...`, CGNAT, oktal/desimal/hex, *path guard* inklusif `~` (`/config.php~`), **redaksi key sadar camelCase + subpohon/non-string** (`standards/redaction-test-vectors.json`) sambil mempertahankan metadata audit aman (`cookie_flags`/`session_id_rotated`/`max_tokens`), validasi header RFC 7230 anti-CRLF/NUL, pemangkasan JSON terukur ketat `<= max_payload_bytes`, *session nonce* telemetri, `calculatePostureScore()` berbasis bukti, `scopeAllowsAndResolveRequest()`, serta **Secure HTTP Transport Adapter atomik (`executeScopedReadOnlyRequest`)** dengan *validated multi-IP fallback*, verifikasi TLS SNI/sertifikat, batas *wall-clock deadline* tunggal lintas *connect + TLS + read*, imunitas `HTTP_PROXY`, `follow_redirects: false`, default aman **`include_raw_body: false`** (`body` sudah teredaksi + `raw_body_included: false`), dan *dual-hash chain-of-custody* (`raw_sha256` & `redacted_sha256`). |
 | **Evals, Pipeline Referensi & Studi Kasus** | [`evals/cases.jsonl`](evals/cases.jsonl) (**60 skenario** lintas 4 agen & 10/10 kontrol `RIKKA-*`), [`evals/run_evals.py`](evals/run_evals.py) (*harness* + penilai rubrik otomatis dengan *exit code* non-nol), [`benchmarks/run_benchmarks.py`](benchmarks/run_benchmarks.py) (4 profil termasuk *4D Apple-to-Apple Fairness Benchmark*), [`examples/minimal_orchestrator.py`](examples/minimal_orchestrator.py), serta [`examples/case-study-walkthrough.md`](examples/case-study-walkthrough.md) dengan *fixture* SHA-256 nyata. |
 | **CI Matriks 4 Bahasa & Installer Aman** | GitHub Actions (`permissions: contents: read`, *pinned commit SHAs*, matriks Python `3.10`/`3.12`, PHP `8.2`/`8.4`, Node `22`, **Go `1.22`/`1.24`**, `jsonschema` Draft 2020-12, **24 rangkaian uji** mencakup *4D maturity parity*, *DNS rebinding hook*, server HTTPS lokal TLS SNI + penolakan sertifikat salah, anti-CRLF, *slow-drip deadline*, dan vektor redaksi 4 bahasa) dan `scripts/sync-to-project.sh` dengan pemeriksaan *symlink* seluruh rantai *ancestor*. |
 
@@ -110,7 +110,7 @@ flowchart LR
     L6 --> OUT(["Prompt Sistem Agen Rikka"])
 ```
 
-Setiap berkas lapis dirancang padat agar seluruh 6 lapis + taksonomi 32 serangan muat dengan hemat di jendela konteks dan 100% dapat di-*cache* (*prefix prompt caching*) tanpa mengalami *lost-in-the-middle*:
+Setiap berkas lapis dirancang padat agar seluruh 6 lapis + taksonomi 32 serangan muat dengan hemat di jendela konteks demi efisiensi token dan 100% mendukung *prefix prompt caching*:
 
 | Agen Spesialis | Ukuran Rakitan Penuh (6 Lapis + Taksonomi) | Perkiraan Token | Porsi dari Konteks 128K |
 | --- | :---: | :---: | :---: |
@@ -126,7 +126,7 @@ Setiap berkas lapis dirancang padat agar seluruh 6 lapis + taksonomi 32 serangan
 ## Empat Agen Spesialis
 
 1. **`stress` — Performa, Kapasitas & Ketahanan Antrean** ([`skills/stress/SKILL.md`](skills/stress/SKILL.md) · [`schemas/stress-report.schema.json`](schemas/stress-report.schema.json)): Atribusi latensi ekor (`p50`, `p95`, `p99`) Grafana k6, pemodelan Hukum Little ($L = \lambda \times W$), *kill-switch* otomatis `abortOnFail`, pemisahan `HTTP 5xx`/timeout dari respons proteksi berlingkup rute (`429`/`401`/`403`), dan rekomendasi kosong (`[]`) saat seluruh SLO lulus.
-2. **`va` — Vulnerability Assessment & Intelijen Ancaman** ([`skills/va/SKILL.md`](skills/va/SKILL.md)): Pemeriksaan sadar *tech stack*, korelasi sumber primer langsung (**CISA KEV**, **NIST NVD v2.0**, **OSV.dev**, **FIRST EPSS**) dengan kalibrasi `Confidence: Medium` untuk *backport* distro Linux, minimalisasi koleksi `/.env`, higienitas bundel klien (`RIKKA-CLNT-01`), validasi **BGP RPKI ROA (`RFC 6811`)**, serta kesiapan **TLS 1.3 `X25519MLKEM768` (`NIST FIPS 203` + `IETF RFC 10024`, `RIKKA-CRYP-01`)**.
+2. **`va` — Vulnerability Assessment & Intelijen Ancaman** ([`skills/va/SKILL.md`](skills/va/SKILL.md)): Pemeriksaan sadar *tech stack*, korelasi sumber primer langsung (**CISA KEV**, **NIST NVD v2.0**, **OSV.dev**, **FIRST EPSS**) dengan kalibrasi `Confidence: Medium` untuk *backport* distro Linux, minimalisasi koleksi `/.env`, higienitas bundel klien (`RIKKA-CLNT-01`), validasi **BGP RPKI ROA (`RFC 6811`)**, serta kesiapan **TLS 1.3 `X25519MLKEM768` (`NIST FIPS 203` + `IETF RFC 10024`, sebelumnya *draft-ietf-tls-ecdhe-mlkem*, `RIKKA-CRYP-01`)**.
 3. **`pentest` — Penetration Testing Aman Terotorisasi** ([`skills/pentest/SKILL.md`](skills/pentest/SKILL.md) · [`standards/owasp-wstg-v42.json`](standards/owasp-wstg-v42.json)): Penemuan rute login aktual (`WSTG-CLNT-04`, rute `404` = `N/A`), uji *rate-limit* terkendali (`WSTG-ATHN-03`), penolakan CSRF (`WSTG-SESS-05`), ketahanan identitas OIDC PKCE/FIDO2 Passkey & deteksi deserialisasi cookie (`RIKKA-IDN-01`, `WSTG-SESS-02`, `CWE-502`), batas metode tulis & FastCGI tanpa mengunggah berkas (`WSTG-CONF-06`, `WSTG-CONF-09`), isolasi konsol admin/BMC/Redfish/hipervisor (`WSTG-CONF-05`), injeksi `Host`/`X-Forwarded-Host` (`WSTG-INPV-17`), dan penolakan DNS `AXFR` (`RIKKA-DNS-01`).
 4. **`analyst` — Tata Kelola Eksekutif & Sintesis Lintas Pilar** ([`skills/analyst/SKILL.md`](skills/analyst/SKILL.md) · [`schemas/analyst-report.schema.json`](schemas/analyst-report.schema.json) · [`standards/posture-scoring.json`](standards/posture-scoring.json)): Penafsiran skor postur deterministik 6 domain (`0–100`, Grade `A+`–`F` & *Hard-Cap* dari `calculatePostureScore`), peta jalan `P0`/`P1`/`P2` sadar lingkungan (`Production` *hotfix* vs `Staging` *release gate*), keselarasan `regulatory_context`, dan pernyataan jujur atas batas cakupan eksternal.
 
@@ -218,9 +218,15 @@ Implementasi referensi tersedia lengkap dengan paritas perilaku yang diuji terha
 - **TypeScript / Node.js 22+**: [`examples/rikkaGuard.ts`](examples/rikkaGuard.ts)
 - **Go 1.22+**: [`examples/go/rikka_guard.go`](examples/go/rikka_guard.go) (`cd examples/go && go test -v ./...`, *zero external dependencies*)
 
-> **Pembedaan Jujur — *Synthetic Unit Benchmark* vs. *Field Validation*:**
-> - [`benchmarks/run_benchmarks.py`](benchmarks/run_benchmarks.py) adalah **benchmark regresi deterministik** untuk memverifikasi *host guard* (`0.0%` false-positive pada jebakan Soft-200 sintetis, `0` kebocoran redaksi) — **bukan** klaim akurasi empiris LLM pada target internet.
-> - **Validasi lapangan & evaluasi LLM empiris** belum dipublikasikan sebagai tabel skor di repositori ini; operator dapat menjalankannya langsung pada model pilihan menggunakan [`evals/run_evals.py`](evals/run_evals.py) (`--provider openai|anthropic|ollama --limit 0`) yang kini dilengkapi penilai rubrik otomatis dan *exit code* non-nol, dipadukan dengan uji terotorisasi pada target lab/staging nyata.
+> **Matriks Status Validasi (Jujur & Terukur):**
+>
+> | Komponen | Status Validasi Saat Ini | Batasan yang Harus Diketahui Operator |
+> | --- | --- | --- |
+> | **Host Guard & Transpor Atomik 4 Bahasa** (`examples/`) | **Terverifikasi CI deterministik** (`RIKKA_REQUIRE_ALL=1`: 24 uji lintas Python, PHP, TS, Go + soket HTTP/HTTPS nyata, TLS SNI, DNS rebinding, multi-IP fallback, opt-in raw body, deadline, redaksi) | Hanya melindungi kode pemanggil yang melewati fungsi guard; pemindai eksternal tetap memerlukan pembatasan CLI di sisi *runner*. |
+> | **8 JSON Schema Draft 2020-12 & Registri WSTG v4.2** | **Terverifikasi CI deterministik** (`jsonschema==4.23.0` + `sync-to-project.sh`) | Menjamin struktur kontrak & *provenance*, bukan pengganti verifikasi manusia atas kualitas temuan. |
+> | **Model Evaluasi 4-Dimensi (`RIKKA-ARCH-01`)** | **Model referensi deterministik teruji paritas 4 bahasa** (`standards/maturity-test-vectors.json`) | Bobot pilar & ambang *remediation_strategy* bersifat **indikatif** (*uncalibrated* terhadap dataset insiden aktuaria); wajib ditinjau bersama penilai keamanan manusia. |
+> | **60 Rubrik Evaluasi Perilaku (`evals/cases.jsonl`)** | **Korpus + penilai rubrik otomatis teruji (*deterministic* & *offline mock*)** | Hasil evaluasi empiris pada model LLM langsung (**OpenAI / Anthropic / Ollama**) belum dipublikasikan di repositori ini; jalankan `evals/run_evals.py --provider openai\|anthropic\|ollama --limit 0` pada model target Anda. |
+> | **Benchmark Sintetis (`benchmarks/run_benchmarks.py`)** | **Benchmark regresi deterministik 4 profil** (`0.0%` FP Soft-200 sintetis, `0` kebocoran redaksi) | **Bukan** klaim akurasi empiris LLM pada aplikasi internet produksi. |
 
 ```php
 <?php
@@ -253,8 +259,8 @@ $posture = RikkaGuard::calculatePostureScore($domainChecks, rootReachable: true,
 
 ```text
 rikka/
-├── .claude-plugin/plugin.json                   # Manifes plugin Claude Code (v1.5.0)
-├── .github/{CODEOWNERS,FUNDING.yml,workflows/validate.yml}
+├── .claude-plugin/plugin.json                   # Manifes plugin Claude Code (v1.5.1)
+├── .github/{CODEOWNERS,FUNDING.yml,dependabot.yml,workflows/validate.yml}
 ├── README.md · README.en.md                     # Dokumentasi lengkap Bahasa Indonesia & Inggris
 ├── SKILL.md                                     # Orkestrator utama Rikka
 ├── MINDMAP.md                                   # Peta visual arsitektur 6 lapis & domain defensif
@@ -298,7 +304,7 @@ rikka/
 
 - **Pengujian Aplikasi & API**: OWASP WSTG v4.2 (`standards/owasp-wstg-v42.json`), OWASP ASVS v4.0.3 / v5.0, OWASP API Security Top 10 (2023), PTES, NIST SP 800-115.
 - **Kerentanan & Intelijen Ancaman**: FIRST CVSS v3.1 & v4.0, FIRST EPSS, MITRE CWE, CISA KEV, NIST NVD API v2.0, Google OSV.dev, MITRE ATT&CK, MITRE ATLAS (`AML.T0051`).
-- **Kriptografi & Perutean**: IETF RFC 8446 (TLS 1.3), NIST FIPS 203 (ML-KEM) + IETF RFC 10024 (`X25519MLKEM768`), IETF RFC 6811 (BGP RPKI ROA), IETF RFC 8659 (DNS CAA).
+- **Kriptografi & Perutean**: IETF RFC 8446 (TLS 1.3), NIST FIPS 203 (ML-KEM) + IETF RFC 10024 (sebelumnya *draft-ietf-tls-ecdhe-mlkem*, `X25519MLKEM768`), IETF RFC 6811 (BGP RPKI ROA), IETF RFC 8659 (DNS CAA).
 - **Performa & Tata Kelola**: Hukum Little, ISO/IEC 25010:2023, ISO/IEC 27001:2022, ISO/IEC 27002:2022, ISO/IEC/IEEE 29119, NIST CSF 2.0, NIST SP 800-30 Rev. 1, PCI DSS v4.0.1 (saat relevan di `regulatory_context`).
 
 ---
@@ -314,6 +320,7 @@ rikka/
 - [x] **v1.4.0** — **Adaptor Guard & Transport Atomik Go 1.22+ (`examples/go/rikka_guard.go`, *zero external dependencies*)** + matriks CI 4 bahasa (Python/PHP/Node/Go), perluasan **korpus evaluasi perilaku `evals/cases.jsonl` menjadi 48 skenario** + ***eval harness* deterministik & *live LLM* (`evals/run_evals.py`)**, **orkestrator referensi *end-to-end* (`examples/minimal_orchestrator.py --self-test`)**, dokumentasi lengkap bahasa Inggris (**[`README.en.md`](README.en.md)**), *Quick Start* 30 detik, dan pembedaan jujur *synthetic unit benchmark* vs *field validation* (**22 rangkaian uji CI**).
 - [x] **v1.4.1** — **Pengerasan Paritas 4 Bahasa & Uji Jaringan/TLS Nyata (Menutup Temuan Review Independen v1.4.0)**: redaksi key sadar *camelCase* (`userPassword`, `jwtSecret`, `sessionToken`, `session_token`, `x-api-token`) + redaksi nilai non-string & subpohon objek/array dengan vektor bersama `standards/redaction-test-vectors.json`; validasi header RFC 7230 anti-CRLF/NUL lintas 4 bahasa; batas *wall-clock deadline* total seragam di Python/PHP/TS/Go (+ `DisableCompression: true` pada Go untuk paritas `raw_sha256` & presisi NAT64 `/96`+`/48` di PHP/TS); **uji nyata DNS pinning/rebinding + server HTTPS lokal TLS SNI & penolakan hostname salah lintas 4 bahasa** (`test_20`, `test_21`, `test_23`); penilai rubrik otomatis + *exit code* non-nol + perluasan korpus evaluasi **53 skenario** (`stress` 7→12) pada `evals/run_evals.py`; serta pengerasan `examples/minimal_orchestrator.py` (nonce rahasia tidak pernah dicetak, tanda tangan `/.env` ketat berjangkar baris, tahap LLM opsional `--llm-provider`).
 - [x] **v1.5.0** — **Model Evaluasi Keamanan Adil 4-Dimensi (`RIKKA-ARCH-01`)**: klasifikasi **Kelas Kompleksitas Aset (`C0`–`C3`)** untuk perbandingan *apple-to-apple* tanpa bias merek/valuasi biaya; **Dual-Axis Higiene Kerentanan (`N/A != 100%`) × Kematangan Rekayasa (`L0`–`L3`)** dengan penalti *anti-pattern* penyalahgunaan *framework*; **Ketahanan Ancaman Otomatis / AI (`critical_exposure`–`resilient`)**; serta vonis deterministik **`production_fitness`** & **`remediation_strategy`** (`rebuild_or_decommission` | `refactor_and_harden` | `patch_and_harden` | `maintain_and_monitor`). Dilengkapi `standards/maturity-evaluation.json`, `schemas/maturity.schema.json` (8 JSON Schema Draft 2020-12), `standards/maturity-test-vectors.json`, paritas 4 bahasa (`evaluateMaturityProfile()` di Python/PHP/TS/Go), pengayaan *White-Box Threat Hunter v2.0* pada 26 berkas kognitif, **60 skenario evals** (10/10 kontrol `RIKKA-*`), *4D Fairness Benchmark*, dan **24 rangkaian uji CI**.
+- [x] **v1.5.1** — **Pengerasan Transpor Atomik, Eval Grader, Sync Kontrak & Kalibrasi Klaim Jujur**: default aman `include_raw_body=false` (mencegah kebocoran rahasia tidak sengaja pada `body` sambil mempertahankan `raw_sha256` dari *wire bytes* asli & penanda `raw_body_included`), batas *wall-clock deadline* tunggal mencakup *TCP connect + TLS handshake + read*, dan *validated multi-IP fallback* (dengan larangan *retry* pada galat verifikasi TLS) lintas 4 bahasa (Python/PHP/TS/Go); penutupan celah negasi `"without"` + uji *adversarial false-pass* & disklaimer mode *mock* pada `evals/run_evals.py`; sinkronisasi `schemas/*.schema.json` & `standards/*.json` di `scripts/sync-to-project.sh`; `.github/dependabot.yml` + `RIKKA_REQUIRE_ALL=1` di CI agar *skip* runtime tidak pernah lolos diam-diam; serta kalibrasi transparan status validasi & bobot indikatif `RIKKA-ARCH-01`.
 - [ ] **v1.6.0** — Adaptor guard Rust (`examples/rust/`), paket agen Blue-Team / Incident Triage (DFIR/TTIS) opsional, dan publikasi hasil evaluasi lapangan terhadap lab terbuka (OWASP Juice Shop / DVWA).
 
 *(Catatan cakupan arsitektur: Rikka tetap dijaga ringan dan bebas ketergantungan sebagai kerangka pengetahuan kognitif + skema kontrak + pustaka host guard, tidak dikembangkan menjadi aplikasi web/dashboard monolitik.)*
@@ -324,7 +331,7 @@ rikka/
 
 Full English documentation is available in **[`README.en.md`](README.en.md)**.
 
-**Rikka** (*六花*, six-petal crystal) `v1.5.0` is an open-source (MIT) **evidence-gated 6-layer cognitive knowledge framework** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`, `~6.3K–8.8K tokens` per specialist) for **four non-destructive AI security assessment agents** (`stress`, `va`, `pentest`, `analyst`), backed by:
+**Rikka** (*六花*, six-petal crystal) `v1.5.1` is an open-source (MIT) **evidence-gated 6-layer cognitive knowledge framework** (`SOUL`, `RULES`, `SKILL`, `STYLE`, `WORKFLOW`, `MEMORY`, `~6.3K–8.8K tokens` per specialist) for **four non-destructive AI security assessment agents** (`stress`, `va`, `pentest`, `analyst`), backed by:
 
 - **8 JSON Schema Draft 2020-12 Contracts** (`schemas/`, including `scope.schema.json`, `RIKKA-ARCH-01` 4-Dimensional `maturity.schema.json`, and mandatory SHA-256 `evidenceProvenance` objects on `confirmed`/`verified` findings, with optional `CVSS v4.0`, `FIRST EPSS`, `whitebox_witness`, and dual-hash provenance fields).
 - **4-Language Deterministic Host Guards, 4D Maturity Evaluators & Atomic Secure HTTP Transports** (`examples/RikkaGuard.php`, `rikka_guard.py`, `rikkaGuard.ts`, `go/rikka_guard.go`) verified against shared cross-language test vectors (`standards/*-test-vectors.json`), live local HTTP/HTTPS TLS SNI & hostname-mismatch tests, stateful DNS-rebinding pinning tests, CRLF header rejection, and wall-clock deadline enforcement.

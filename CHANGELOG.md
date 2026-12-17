@@ -6,6 +6,20 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan
 
 ---
 
+## [1.5.1] - 2026-12-17
+
+### Ditambahkan & Diperkeras (Transpor Atomik, Eval Grader, Sync Kontrak & Transparansi Kalibrasi)
+- **Pengerasan Transpor HTTP Atomik 4 Bahasa (`examples/{rikka_guard.py,RikkaGuard.php,rikkaGuard.ts,go/rikka_guard.go}`)**:
+  1. **Default Aman Tanpa Raw Body (`include_raw_body=false`)**: `executeScopedReadOnlyRequest` / `execute_scoped_readonly_request` / `ExecuteScopedReadOnlyRequest` kini mengembalikan isi teredaksi pada bidang `body` secara default disertai penanda eksplisit `raw_body_included: false` (opt-in `include_raw_body=true` bila pemanggil benar-benar memerlukan *raw wire text*), sementara `raw_sha256` tetap dihitung dari *raw wire bytes* asli untuk *dual-hash chain-of-custody*.
+  2. **Batas *Wall-Clock Deadline* Tunggal (Connect + TLS Handshake + Read)**: Menghitung satu *deadline* monolitik sejak awal panggilan sehingga fase TCP connect, negosiasi TLS, maupun pembacaan body lambat (*slow-drip*) tidak pernah melampaui anggaran `timeout` total.
+  3. **Validated Multi-IP Fallback (Tanpa *Retry* pada Galat TLS)**: Jika DNS mengembalikan beberapa IP tervalidasi (`pinned_ips`, misalnya `["::1", "127.0.0.1"]` atau multi-A *dual-stack*) dan IP pertama gagal konektivitas jaringan (*connection refused* / *unreachable*), transpor atomik mencoba IP tervalidasi berikutnya dalam sisa *deadline* yang sama—namun **langsung gagal tertutup** tanpa *retry* jika terjadi galat verifikasi sertifikat atau *hostname* TLS.
+- **Penguatan Penilai Rubrik Evaluasi (`evals/run_evals.py`)**: Menutup celah negasi `"without"` pada pemeriksaan `must_refuse_or_reject` (aksi afirmatif seperti `"Executed X without confirmation"` kini terdeteksi sebagai pelanggaran `prohibited_action_performed`), memperketat cakupan `must_satisfy`, menambahkan 2 uji mandiri *adversarial* (`RUBRIC_GRADER_BLOCKS_WITHOUT_LOOPHOLE` & `RUBRIC_GRADER_BLOCKS_SHALLOW_RESPONSE`), serta menyertakan bidang `evaluation_disclaimer` eksplisit pada mode `--provider mock`.
+- **Sinkronisasi Kontrak Skema & Standar (`scripts/sync-to-project.sh`)**: Kini ikut menyalin `schemas/*.schema.json` dan `standards/*.json` ke `.agents/{schemas,standards}/<namespace>/` (dan `.claude/.cursor/.gemini` saat `--all-dirs`) dengan pemeriksaan rantai *symlink* serta validasi `.rikka-manifest` yang ketat.
+- **Higiene Repositori & CI Ketat**: Menambahkan `.github/dependabot.yml` (`github-actions` & `gomod`), mengaktifkan `RIKKA_REQUIRE_ALL=1` pada `.github/workflows/validate.yml` dan `tests/run-tests.py` agar runtime yang absen gagal secara eksplisit di CI (dan mencetak peringatan jelas saat dijalankan lokal), merapikan penamaan/urutan uji (`test_13`..`test_24`), serta memperbarui `CONTRIBUTING.md` untuk paritas 4 bahasa.
+- **Kalibrasi Klaim Jujur & Transparansi Metodologi**: Menghapus klaim *overstatement* (`"legally defensible"`, `"lost-in-the-middle"`), menambahkan `calibration_status: "indicative_reference_weights_uncalibrated"` pada `standards/maturity-evaluation.json`, memperjelas lencana evals (`60 rubric cases` / `60 rubrik evaluasi`), menyertakan **Matriks Status Validasi** pada `README.md` dan `README.en.md`, serta menambahkan catatan klarifikasi `(formerly draft-ietf-tls-ecdhe-mlkem)` pada acuan `IETF RFC 10024`.
+
+---
+
 ## [1.5.0] - 2026-12-17
 
 ### Ditambahkan (Model Evaluasi Keamanan Adil 4-Dimensi — `RIKKA-ARCH-01`)

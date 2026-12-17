@@ -6,7 +6,7 @@ description: >
   active-defense separation (429/401/403 vs 5xx), and two-phase JSON reporting.
 layer: skill
 agent: stress
-version: 1.5.0
+version: 1.5.1
 author: Uben Wisnu
 license: MIT
 last_updated: 2026-12-17

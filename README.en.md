@@ -12,16 +12,16 @@
   <a href="#evals-orchestrator--benchmarks">Evals &amp; Orchestrator</a> &nbsp;·&nbsp;
   <a href="examples/case-study-walkthrough.md">Case Study</a> &nbsp;·&nbsp;
   <a href="MINDMAP.md">Mindmap</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">v1.5.0</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">v1.5.1</a> &nbsp;·&nbsp;
   <a href="README.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml"><img src="https://github.com/ubenwisnu/rikka/actions/workflows/validate.yml/badge.svg" alt="CI Validation"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-228AD6.svg?style=flat-square" alt="MIT License"></a>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.5.0-EC1B7C.svg?style=flat-square" alt="Release v1.5.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/release-v1.5.1-EC1B7C.svg?style=flat-square" alt="Release v1.5.1"></a>
   <a href="#4-language-deterministic-host-guards"><img src="https://img.shields.io/badge/host_guards-Python%20%7C%20PHP%20%7C%20TS%20%7C%20Go-7B2CBF.svg?style=flat-square" alt="4-Language Host Guards"></a>
-  <a href="evals/cases.jsonl"><img src="https://img.shields.io/badge/evals-60_scenarios-228AD6.svg?style=flat-square" alt="60 Eval Scenarios"></a>
+  <a href="evals/cases.jsonl"><img src="https://img.shields.io/badge/evals-60_rubric_cases-228AD6.svg?style=flat-square" alt="60 Eval Rubric Cases"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/posture-non--destructive-0D9488.svg?style=flat-square" alt="Non-Destructive Posture"></a>
 </p>
 
@@ -46,11 +46,11 @@ Rikka separates security reasoning into **6 cognitive layers** (`SOUL`, `RULES`,
 # 1. Install cognitive layers as an AI coding-agent skill (Claude Code, Antigravity, Cursor, Gemini CLI, Codex)
 npx skills add ubenwisnu/rikka
 
-# 2. Or sync all 26 cognitive files into a target project (symlink-safe ancestor verification)
+# 2. Or sync all 26 cognitive files + schemas/ + standards/ into a target project (symlink-safe ancestor verification)
 ./scripts/sync-to-project.sh /path/to/your-project --all-dirs
 
 # 3. Run the complete 4-language test suite (Python + PHP + Node.js + Go)
-./scripts/validate.sh
+RIKKA_REQUIRE_ALL=1 ./scripts/validate.sh
 
 # 4. Run the zero-dependency End-to-End Reference Orchestrator against its built-in mock server
 python3 examples/minimal_orchestrator.py --self-test
@@ -89,7 +89,7 @@ Every specialist stays compact (`< 6.8%` of a 128K context window) and 100% pref
 ## Four Specialist Agents
 
 1. **`stress`** ([`skills/stress/SKILL.md`](skills/stress/SKILL.md)): Grafana k6 load/stress/spike/soak analysis, Little's Law ($L = \lambda \times W$) bottleneck attribution, mandatory `abortOnFail` production kill-switches, strict millisecond-to-second precision, and separating positive active-defense responses (`429`/`403`/`401`) from origin `5xx`/timeout failures.
-2. **`va`** ([`skills/va/SKILL.md`](skills/va/SKILL.md)): Stack-aware Vulnerability Assessment, live threat-intelligence correlation (CISA KEV, NIST NVD v2.0, Google OSV.dev, FIRST EPSS) with OS-distro backport confidence calibration, Dual-Canary Anti-Soft-200 filtering, client hygiene (`RIKKA-CLNT-01`), OAuth/SSO/JWT hygiene (`RIKKA-AUTH-01`), API posture (`RIKKA-API-01`), SBOM/CI supply chain (`RIKKA-SUP-01`), AI/MCP security (`RIKKA-AI-01`), BGP RPKI ROA, and Post-Quantum TLS 1.3 `X25519MLKEM768` readiness (`RIKKA-CRYP-01`).
+2. **`va`** ([`skills/va/SKILL.md`](skills/va/SKILL.md)): Stack-aware Vulnerability Assessment, live threat-intelligence correlation (CISA KEV, NIST NVD v2.0, Google OSV.dev, FIRST EPSS) with OS-distro backport confidence calibration, Dual-Canary Anti-Soft-200 filtering, client hygiene (`RIKKA-CLNT-01`), OAuth/SSO/JWT hygiene (`RIKKA-AUTH-01`), API posture (`RIKKA-API-01`), SBOM/CI supply chain (`RIKKA-SUP-01`), AI/MCP security (`RIKKA-AI-01`), BGP RPKI ROA (`RFC 6811`), and Post-Quantum TLS 1.3 `X25519MLKEM768` readiness (`NIST FIPS 203` + `IETF RFC 10024`, formerly *draft-ietf-tls-ecdhe-mlkem*, `RIKKA-CRYP-01`).
 3. **`pentest`** ([`skills/pentest/SKILL.md`](skills/pentest/SKILL.md)): Authorized non-destructive OWASP WSTG v4.2 verification—actual login discovery (`WSTG-CLNT-04`), bounded rate-limit telemetry (`WSTG-ATHN-03`), CSRF rejection (`WSTG-SESS-05`), authenticated Grey-Box session rotation (`WSTG-SESS-03`), dual-account read-only IDOR/RBAC verification (`WSTG-ATHZ-02`, `WSTG-ATHZ-04`), safe `OPTIONS` upload-writability checks (`WSTG-CONF-06`, `WSTG-CONF-09`), Host Header injection (`WSTG-INPV-17`), DNS `AXFR` refusal (`RIKKA-DNS-01`), and polyglot White-Box taint witnesses (`whitebox_witness`).
 4. **`analyst`** ([`skills/analyst/SKILL.md`](skills/analyst/SKILL.md)): Deterministic 6-domain posture interpretation (`0–100`, Grades `A+`–`F`, `UNASSESSED` when coverage `< 0.5`, `N/A != 100%`, evidence-derived Hard-Caps), **`RIKKA-ARCH-01` 4-Dimensional Fair Evaluation** (`C0`–`C3` Asset Class × `L0`–`L3` Engineering Maturity × Automated-Threat Resilience × Objective Production Fitness & `rebuild_or_decommission`/`refactor_and_harden`/`patch_and_harden`/`maintain_and_monitor` verdict), multi-target ownership attribution (`App Name (TGT-CODE)`), cross-stack comparative fairness, Proxy Masking detection, honest coverage caveats, and regulatory alignment strictly from `regulatory_context`.
 
@@ -142,9 +142,15 @@ func main() {
 ### 2. Minimal Reference Collector & Optional LLM Pipeline (`examples/minimal_orchestrator.py`)
 Demonstrates the complete lifecycle in one stdlib Python script: fail-closed brain loading → RoE scope gate → atomic DNS-pinned Dual-Canary Soft-200 probing → `AML.T0051` secret-nonce-fenced telemetry (nonce is never emitted to logs/stdout) → deterministic 6-domain posture calculation → optional `--llm-provider` analyst stage (`pipeline_mode: "collector_only"` vs `"end_to_end_llm"`) → OASIS SARIF v2.1.0 export with `raw_sha256` / `redacted_sha256`.
 
-### 3. Honest Distinction: Synthetic Unit Benchmarks vs. Field Validation
-- **`benchmarks/run_benchmarks.py`** is a **deterministic unit/regression benchmark** of Rikka's host guard, posture, and 4D maturity fairness logic against synthetic profiles (*Hardened App*, *Vulnerable Legacy White-Box*, *Soft-200 Catch-All Trap*, and *4D Apple-to-Apple Fairness across C0–C3 / Sloppy Modern Framework / Legacy Bankruptcy*). It proves `0.0%` guard false-positive rate and `0` redaction leaks on controlled inputs—**not** an empirical claim about live LLM accuracy on arbitrary internet targets.
-- **Published empirical field validation tables are not yet bundled in this repository.** Operators evaluating Rikka for production should run `evals/run_evals.py --provider openai|anthropic|ollama --limit 0` against their target models and validate on authorized staging/lab applications (e.g., OWASP Juice Shop / DVWA) with human security review.
+### 3. Validation Status Matrix (Honest & Calibrated)
+
+| Component | Current Verification Status | Important Scope Caveat |
+| --- | --- | --- |
+| **4-Language Host Guards & Atomic Transport** (`examples/`) | **Deterministically CI-verified** (`RIKKA_REQUIRE_ALL=1` across Python, PHP, TS, Go: real HTTP/HTTPS sockets, TLS SNI + wrong-hostname rejection, DNS rebinding, validated multi-IP fallback, opt-in raw body default `false`, wall-clock connect+TLS+read deadline, CRLF & redaction vectors) | Enforces guardrails only for callers routing requests through the guard; external CLI scanners still require runner-side flag restrictions. |
+| **8 Draft 2020-12 JSON Schemas & WSTG Registry** | **Deterministically CI-verified** (`jsonschema==4.23.0` + synced via `sync-to-project.sh`) | Enforces structural contract & SHA-256 provenance, not human review of finding semantics. |
+| **4-Dimensional Maturity Model (`RIKKA-ARCH-01`)** | **Deterministic reference model (4-language parity verified)** (`standards/maturity-test-vectors.json`) | Pillar weights, maturity thresholds, and `remediation_strategy` verdicts are **indicative reference rules** (not yet empirically calibrated against actuarial breach datasets) and should always be reviewed with human security judgment. |
+| **60 Behavioral Eval Rubric Cases (`evals/cases.jsonl`)** | **Corpus + automated rubric grader tested (deterministic CI & offline mock self-tests)** | Published live LLM pass-rate tables (OpenAI / Anthropic / Ollama) are **not** yet bundled; run `evals/run_evals.py --provider openai\|anthropic\|ollama --limit 0` against your chosen models. |
+| **Synthetic Regression Benchmark (`benchmarks/run_benchmarks.py`)** | **4-profile deterministic guard benchmark** (`0.0%` synthetic Soft-200 FP, `0` redaction leaks) | Proves deterministic host-guard invariants on controlled fixtures—**not** live LLM accuracy on arbitrary production targets. |
 
 ---
 

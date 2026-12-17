@@ -420,8 +420,32 @@ func TestAtomicSecureTransportIntegration(t *testing.T) {
 	if seenAcceptEncoding != "" {
 		t.Fatalf("expected DisableCompression=true (empty Accept-Encoding), got %q", seenAcceptEncoding)
 	}
+	if resOK.RawBodyIncluded || resOK.Body != resOK.RedactedBody || strings.Contains(resOK.Body, "SuperSecretLive999") {
+		t.Fatalf("Go default safe-body redaction failed: rawIncluded=%v body=%s", resOK.RawBodyIncluded, resOK.Body)
+	}
 	if strings.Contains(resOK.RedactedBody, "SuperSecretLive999") || resOK.RawSHA256 == resOK.RedactedSHA256 {
 		t.Fatalf("Go dual-hash redaction failed: raw=%s red=%s body=%s", resOK.RawSHA256, resOK.RedactedSHA256, resOK.RedactedBody)
+	}
+
+	// 2b. Opt-in IncludeRawBody=true exposes wire body while matching RawSHA256 identically
+	resRaw, ok := ExecuteScopedReadOnlyRequestWithOptions(
+		privScope, "GET", srv.URL+"/health", 5*time.Second, 65536, nowISO, nil,
+		TransportOptions{IncludeRawBody: true},
+	)
+	if !ok || resRaw == nil || !resRaw.RawBodyIncluded || !strings.Contains(resRaw.Body, "SuperSecretLive999") || resRaw.RawSHA256 != resOK.RawSHA256 {
+		t.Fatalf("Go opt-in IncludeRawBody failed: ok=%v res=%+v", ok, resRaw)
+	}
+
+	// 2c. Validated multi-IP fallback (["::1", "127.0.0.1"] against IPv4-only server falls back cleanly to 127.0.0.1)
+	multiResolver := func(_ context.Context, _ string) ([]string, error) {
+		return []string{"::1", "127.0.0.1"}, nil
+	}
+	resMulti, ok := ExecuteScopedReadOnlyRequestWithOptions(
+		privScope, "GET", "http://rebind.rikka.test:"+portStr+"/health", 5*time.Second, 65536, nowISO, nil,
+		TransportOptions{Resolver: multiResolver},
+	)
+	if !ok || resMulti == nil || resMulti.StatusCode != 200 || resMulti.PinnedIP != "127.0.0.1" {
+		t.Fatalf("Go validated multi-IP fallback failed: ok=%v res=%+v", ok, resMulti)
 	}
 
 	// 3. 302 redirect to IMDS must NEVER be followed

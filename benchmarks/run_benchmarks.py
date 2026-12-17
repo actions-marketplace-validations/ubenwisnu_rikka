@@ -16,7 +16,7 @@ sys.path.insert(0, str(REPO_ROOT / "examples"))
 import rikka_guard  # noqa: E402
 
 STRICT_SIGNATURES: dict[str, tuple[bool, re.Pattern[str]]] = {
-    "/.env": (True, re.compile(r"(APP_KEY=|DB_PASSWORD=|DB_HOST=|MYSQL_)", re.I)),
+    "/.env": (True, re.compile(r"(?m)^(?:APP_KEY|DB_PASSWORD|DB_HOST|DB_DATABASE|DB_USERNAME|MYSQL_PASSWORD|MYSQL_ROOT_PASSWORD|REDIS_PASSWORD)\s*=\s*\S+")),
     "/koneksi.php~": (True, re.compile(r"(<\?php\b|\bmysqli?_connect\s*\(|\bnew\s+PDO\s*\(|\$(?:pass(?:word)?|db_?(?:pass|user|name|host))\s*=)", re.I)),
     "/wp-config.php.bak": (True, re.compile(r"(DB_NAME|DB_PASSWORD|table_prefix)", re.I)),
     "/phpinfo.php": (False, re.compile(r"(<title>\s*(?:PHP\s+[\d.]+\s*-\s*)?phpinfo\(\)|<h1\s+class=\"p\">PHP Version\s+[\d.]+)", re.I)),

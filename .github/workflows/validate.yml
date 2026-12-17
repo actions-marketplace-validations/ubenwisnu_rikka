@@ -57,6 +57,7 @@ jobs:
       - name: Jalankan validator & rangkaian uji regresi penuh
         env:
           RIKKA_CUSTOM_LEAK_REGEX: ${{ secrets.RIKKA_CUSTOM_LEAK_REGEX }}
+          RIKKA_REQUIRE_ALL: "1"
         run: bash scripts/validate.sh
 
       - name: Uji installer sinkronisasi (--dry-run & --all-dirs)
@@ -66,4 +67,6 @@ jobs:
           bash scripts/sync-to-project.sh /tmp/target-app --all-dirs
           test -f /tmp/target-app/.agents/souls/rikka/va/SOUL.md
           test -f /tmp/target-app/.agents/memorys/rikka/attack-taxonomy/MEMORY.md
+          test -f /tmp/target-app/.agents/schemas/rikka/maturity.schema.json
+          test -f /tmp/target-app/.agents/standards/rikka/maturity-evaluation.json
           test -f /tmp/target-app/.agents/skills/rikka/.rikka-manifest
