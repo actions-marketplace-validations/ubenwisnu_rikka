@@ -46,7 +46,7 @@ echo "== 2. Pemindaian pola rahasia & kebocoran generik =="
 generic_secret_regex='(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{25,}|github_pat_[A-Za-z0-9_]{25,}|sk-(proj|ant|live)-[A-Za-z0-9_\-]{20,}|xox[baprs]-[A-Za-z0-9\-]{16,})'
 if grep -rnE "${generic_secret_regex}" \
     --include='*.md' --include='*.json' --include='*.sh' --include='*.yml' --include='*.svg' \
-    --exclude-dir='.git' --exclude='validate.sh' . ; then
+    --exclude-dir='.git' --exclude-dir='node_modules' --exclude-dir='.wrangler' --exclude-dir='dist' --exclude='validate.sh' . ; then
     echo "GAGAL: terdeteksi pola kunci rahasia/token pada berkas di atas."
     status=1
 else
