@@ -11,7 +11,7 @@
   },
   "routes": [
     {
-      "pattern": "rikka-mcp.ionixeternalstudio.co.id",
+      "pattern": "rikka.ionixeternalstudio.co.id",
       "custom_domain": true
     }
   ]
