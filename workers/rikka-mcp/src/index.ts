@@ -337,6 +337,34 @@ export default {
       );
     }
 
+    if (request.method === "GET" && (url.pathname === "/privacy" || url.pathname === "/terms" || url.pathname === "/support")) {
+      const pageContent: Record<string, { title: string; body: string }> = {
+        "/privacy": {
+          title: "Rikka — Privacy Policy",
+          body: "<p><strong>Rikka MCP</strong> (<code>rikka.ionixeternalstudio.co.id</code>) is a stateless, non-destructive security audit evaluation server. All tool calls (posture scoring, 4D maturity evaluation, scope validation, secret redaction, SARIF export, and OWASP WSTG v4.2 lookup) execute in-memory without persistent storage, databases, cookies, or third-party tracking. Submitted payloads are never logged or retained after the HTTP response completes.</p><p>Contact: <a href=\"https://github.com/ubenwisnu/rikka/issues\">github.com/ubenwisnu/rikka/issues</a></p>",
+        },
+        "/terms": {
+          title: "Rikka — Terms of Service",
+          body: "<p><strong>Rikka</strong> is distributed under the MIT License for authorized, non-destructive security audit planning, posture scoring, and defensive governance only. Users must obtain explicit written authorization before scanning or testing any target system. Unauthorized or destructive testing is strictly prohibited.</p><p>Repository: <a href=\"https://github.com/ubenwisnu/rikka\">github.com/ubenwisnu/rikka</a></p>",
+        },
+        "/support": {
+          title: "Rikka — Support",
+          body: "<p>For documentation, bug reports, security disclosures, or integration support for <strong>Rikka</strong> and <code>rikka-mcp</code>:</p><ul><li>GitHub Repository: <a href=\"https://github.com/ubenwisnu/rikka\">github.com/ubenwisnu/rikka</a></li><li>Issue Tracker: <a href=\"https://github.com/ubenwisnu/rikka/issues\">github.com/ubenwisnu/rikka/issues</a></li><li>MCP Health: <a href=\"/health\">/health</a></li></ul>",
+        },
+      };
+      const page = pageContent[url.pathname];
+      return new Response(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${page.title}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#111}code{background:#f4f4f5;padding:2px 6px;border-radius:4px}</style></head><body><h1>${page.title}</h1>${page.body}</body></html>`,
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "public, max-age=300",
+          },
+        }
+      );
+    }
+
     if (request.method === "POST" && (url.pathname === "/mcp" || url.pathname === "/")) {
       const rawBody = await request.text();
       if (rawBody.length > MAX_BODY_BYTES) {

@@ -12,18 +12,20 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Rikka",
-    "shortDescription": "Evidence-gated 6-layer cognitive security audit testing framework (Stress, VA, Safe Pentest & Analyst).",
+    "shortDescription": "Security Audit & 4D Evaluator",
     "longDescription": "Rikka separates security audit reasoning into 6 cognitive layers (SOUL, RULES, SKILL, STYLE, WORKFLOW, MEMORY) across 4 non-destructive specialist agents (stress, va, pentest, analyst), backed by OWASP WSTG v4.2, RIKKA-ARCH-01 4-Dimensional Fair Evaluation, 8 Draft 2020-12 JSON Schemas, and deterministic host guards in Python, PHP, TypeScript, and Go.",
     "developerName": "Uben Wisnu",
     "category": "Security",
     "capabilities": ["Read"],
     "websiteURL": "https://github.com/ubenwisnu/rikka",
+    "supportURL": "https://rikka.ionixeternalstudio.co.id/support",
+    "privacyPolicyURL": "https://rikka.ionixeternalstudio.co.id/privacy",
+    "termsOfServiceURL": "https://rikka.ionixeternalstudio.co.id/terms",
     "logo": "./assets/rikka-icon.png",
     "composerIcon": "./assets/rikka-icon.png",
     "defaultPrompt": [
       "Run an evidence-gated Vulnerability Assessment plan for an authorized staging web app using rikka-va.",
       "Analyze k6 stress test p95/p99 tail latency and Little's Law queueing bottlenecks using rikka-stress.",
-      "Review authorized OWASP WSTG v4.2 access control and Dual-Canary Soft-200 telemetry using rikka-pentest.",
       "Synthesize 4-Dimensional RIKKA-ARCH-01 maturity and executive remediation strategy using rikka-analyst."
     ]
   }
