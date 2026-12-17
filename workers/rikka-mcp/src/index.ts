@@ -323,7 +323,12 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(origin) });
     }
 
-    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
+    const isGetOrHead = request.method === "GET" || request.method === "HEAD";
+
+    if (isGetOrHead && (url.pathname === "/" || url.pathname === "/health")) {
+      if (request.method === "HEAD") {
+        return new Response(null, { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders(origin) } });
+      }
       return jsonResponse(
         {
           status: "ok",
@@ -337,8 +342,8 @@ export default {
       );
     }
 
-    if (request.method === "GET" && url.pathname === "/.well-known/openai-apps-challenge") {
-      return new Response("yeJcTRoiiVPm0s-ac6pyRQ-18EurMqYEBIbk0mZjdK8", {
+    if (isGetOrHead && url.pathname === "/.well-known/openai-apps-challenge") {
+      return new Response(request.method === "HEAD" ? null : "yeJcTRoiiVPm0s-ac6pyRQ-18EurMqYEBIbk0mZjdK8", {
         status: 200,
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
@@ -347,7 +352,7 @@ export default {
       });
     }
 
-    if (request.method === "GET" && (url.pathname === "/privacy" || url.pathname === "/terms" || url.pathname === "/support")) {
+    if (isGetOrHead && (url.pathname === "/privacy" || url.pathname === "/terms" || url.pathname === "/support")) {
       const pageContent: Record<string, { title: string; body: string }> = {
         "/privacy": {
           title: "Rikka — Privacy Policy",
@@ -363,16 +368,14 @@ export default {
         },
       };
       const page = pageContent[url.pathname];
-      return new Response(
-        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${page.title}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#111}code{background:#f4f4f5;padding:2px 6px;border-radius:4px}</style></head><body><h1>${page.title}</h1>${page.body}</body></html>`,
-        {
-          status: 200,
-          headers: {
-            "Content-Type": "text/html; charset=utf-8",
-            "Cache-Control": "public, max-age=300",
-          },
-        }
-      );
+      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${page.title}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;line-height:1.6;color:#111}code{background:#f4f4f5;padding:2px 6px;border-radius:4px}</style></head><body><h1>${page.title}</h1>${page.body}</body></html>`;
+      return new Response(request.method === "HEAD" ? null : html, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+        },
+      });
     }
 
     if (request.method === "POST" && (url.pathname === "/mcp" || url.pathname === "/")) {
